@@ -67,7 +67,8 @@ function Salon({ salon, createur, onQuitter }) {
   const [info, setInfo] = useState('')
   const [envoi, setEnvoi] = useState(false)
   const cle = useRef(null)
-  const bas = useRef(null)
+  const fil = useRef(null)
+  const ecran = useRef(null)
   const client = useRef(identifiantClient())
   const depuis = useRef(0)
   const lien = window.location.origin + window.location.pathname + fragment(salon)
@@ -191,7 +192,27 @@ function Salon({ salon, createur, onQuitter }) {
     }
   }, [salon])
 
-  useEffect(() => { bas.current && bas.current.scrollIntoView({ block: 'end' }) }, [messages])
+  // Défile UNIQUEMENT la zone des messages (scrollIntoView faisait bouger toute la page sur mobile)
+  const enBas = () => { if (fil.current) fil.current.scrollTop = fil.current.scrollHeight }
+  useEffect(enBas, [messages])
+
+  // Mobile : la conversation prend exactement la partie visible de l'écran, clavier ouvert ou fermé,
+  // pour que la zone de saisie reste collée au-dessus du clavier.
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!vv) return
+    const ajuster = () => {
+      const el = ecran.current
+      if (!el) return
+      el.style.height = `${vv.height}px`
+      el.style.transform = `translateY(${vv.offsetTop}px)`
+      enBas()
+    }
+    ajuster()
+    vv.addEventListener('resize', ajuster)
+    vv.addEventListener('scroll', ajuster)
+    return () => { vv.removeEventListener('resize', ajuster); vv.removeEventListener('scroll', ajuster) }
+  }, [])
 
   const envoyer = async (e) => {
     e.preventDefault()
@@ -244,7 +265,7 @@ function Salon({ salon, createur, onQuitter }) {
   }
 
   return (
-    <main className="page chat">
+    <main className="page chat" ref={ecran}>
       <header className="barre">
         <span className="logo petit">Discret</span>
         <span className={'statut ' + (etat === 'ok' ? (autre ? 'ensemble' : 'seul') : etat)}>{statut}</span>
@@ -268,7 +289,7 @@ function Salon({ salon, createur, onQuitter }) {
         </section>
       )}
 
-      <section className="fil" aria-live="polite">
+      <section className="fil" aria-live="polite" ref={fil}>
         {messages.length === 0 && etat === 'ok' && (
           <p className="vide">Aucun message. Effacement automatique après {duree} jour{duree > 1 ? 's' : ''} sans activité.</p>
         )}
@@ -278,7 +299,6 @@ function Salon({ salon, createur, onQuitter }) {
             <span>{heure(m.d)}</span>
           </div>
         ))}
-        <div ref={bas} />
       </section>
 
       {info && <p className="info">{info}</p>}
