@@ -43,3 +43,18 @@ export async function dechiffrer(cleCrypto, { iv, ct }) {
     return null
   }
 }
+
+// Identifiant secret de cet appareil (gardé dans le navigateur).
+// Le serveur n'accepte que les 2 premiers appareils qui ouvrent un salon.
+export function identifiantClient() {
+  try {
+    let id = localStorage.getItem('discret-appareil')
+    if (!id || !/^[A-Za-z0-9_-]{22}$/.test(id)) {
+      id = b64url(aleatoire(16))
+      localStorage.setItem('discret-appareil', id)
+    }
+    return id
+  } catch {
+    return b64url(aleatoire(16)) // stockage bloqué : identifiant pour cette visite seulement
+  }
+}
