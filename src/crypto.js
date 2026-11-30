@@ -2,7 +2,12 @@
 // Clé AES-GCM 256 bits tirée au hasard, transmise UNIQUEMENT dans le #fragment du lien.
 // Le #fragment n'est jamais envoyé au serveur par le navigateur.
 
-const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+// Conversion par morceaux : une photo fait des centaines de Ko, trop pour String.fromCharCode(...tout)
+const b64url = (bytes) => {
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000))
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
 const deB64url = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0))
 
 const aleatoire = (n) => crypto.getRandomValues(new Uint8Array(n))
@@ -39,6 +44,21 @@ export async function dechiffrer(cleCrypto, { iv, ct }) {
   try {
     const clair = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64url(iv) }, cleCrypto, deB64url(ct))
     return JSON.parse(new TextDecoder().decode(clair))
+  } catch {
+    return null
+  }
+}
+
+// Photos et vocaux : chiffre / déchiffre des octets bruts (même clé, IV neuf à chaque fois)
+export async function chiffrerOctets(cleCrypto, octets) {
+  const iv = aleatoire(12)
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, cleCrypto, octets))
+  return { iv: b64url(iv), ct: b64url(ct) }
+}
+
+export async function dechiffrerOctets(cleCrypto, { iv, ct }) {
+  try {
+    return await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64url(iv) }, cleCrypto, deB64url(ct))
   } catch {
     return null
   }

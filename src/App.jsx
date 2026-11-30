@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { nouveauSalon, lireFragment, fragment, importerCle, chiffrer, dechiffrer, identifiantClient } from './crypto.js'
+import { nouveauSalon, lireFragment, fragment, importerCle, chiffrer, dechiffrer, chiffrerOctets, identifiantClient } from './crypto.js'
+import { IconeAppareil, IconeMicro, IconeEnvoyer, IconeCorbeille, preparerPhoto, useEnregistreur, memoriserLocal, minutes, Photo, Vocal } from './medias.jsx'
+
+const ID_MEDIA = /^[0-9a-f-]{36}$/
+// Transforme un message déchiffré en élément affichable (texte, photo ou vocal)
+function versMessage(clair, base) {
+  if (!clair) return null
+  if (clair.k === 'photo' && ID_MEDIA.test(clair.m)) return { ...base, k: 'photo', m: clair.m, w: Number(clair.w) || 300, h: Number(clair.h) || 300 }
+  if (clair.k === 'vocal' && ID_MEDIA.test(clair.m)) return { ...base, k: 'vocal', m: clair.m, mime: String(clair.mime || 'audio/mp4'), s: Number(clair.s) || 0 }
+  if (typeof clair.t === 'string') return { ...base, k: 'texte', t: clair.t.slice(0, 2000) }
+  return null
+}
 
 const MAX_TEXTE = 2000
 const heure = (ms) => {
@@ -66,6 +77,8 @@ function Salon({ salon, createur, onQuitter }) {
   const [confirmer, setConfirmer] = useState(false)
   const [info, setInfo] = useState('')
   const [envoi, setEnvoi] = useState(false)
+  const [agrandie, setAgrandie] = useState(null)
+  const choixPhoto = useRef(null)
   const cle = useRef(null)
   const fil = useRef(null)
   const ecran = useRef(null)
@@ -101,8 +114,8 @@ function Salon({ salon, createur, onQuitter }) {
     const lire = async (liste) => {
       const sortie = []
       for (const m of liste) {
-        const clair = await dechiffrer(cle.current, m)
-        if (clair && typeof clair.t === 'string') sortie.push({ moi: !!m.moi, t: clair.t.slice(0, MAX_TEXTE), d: Number(m.d), ct: m.ct })
+        const msg = versMessage(await dechiffrer(cle.current, m), { moi: !!m.moi, d: Number(m.d), ct: m.ct })
+        if (msg) sortie.push(msg)
       }
       return sortie
     }
@@ -214,24 +227,66 @@ function Salon({ salon, createur, onQuitter }) {
     return () => { vv.removeEventListener('resize', ajuster); vv.removeEventListener('scroll', ajuster) }
   }, [])
 
+  // Envoie un contenu déjà prêt (objet chiffré) et l'ajoute une seule fois à la conversation
+  const publier = async (contenu) => {
+    const paquet = await chiffrer(cle.current, contenu)
+    const [statut, r] = await api('envoyer', paquet)
+    if (fin(statut)) return false
+    if (statut !== 200) throw new Error()
+    const msg = versMessage(contenu, { moi: true, d: r.d, ct: paquet.ct })
+    setMessages((l) => (l.some((x) => x.ct === paquet.ct) ? l : [...l, msg]))
+    return true
+  }
+
   const envoyer = async (e) => {
     e.preventDefault()
     const t = texte.trim()
     if (!t || etat !== 'ok' || envoi) return
     setEnvoi(true)
     try {
-      const paquet = await chiffrer(cle.current, { t })
-      const [statut, r] = await api('envoyer', paquet)
-      if (fin(statut)) return
-      if (statut !== 200) throw new Error()
-      // Le relevé automatique a pu ramener ce message pendant l'envoi : on ne l'ajoute qu'une fois
-      setMessages((l) => (l.some((x) => x.ct === paquet.ct) ? l : [...l, { moi: true, t, d: r.d, ct: paquet.ct }]))
-      setTexte('')
-      setInfo('')
+      if (await publier({ t })) { setTexte(''); setInfo('') }
     } catch {
       setInfo('Message non envoyé, vérifiez la connexion et réessayez.')
     } finally {
       setEnvoi(false)
+    }
+  }
+
+  // Photo ou vocal : les octets sont chiffrés, déposés, puis un message (chiffré) y fait référence
+  const envoyerMedia = async (blob, contenu) => {
+    setEnvoi(true)
+    setInfo(contenu.k === 'photo' ? 'Envoi de la photo…' : 'Envoi du vocal…')
+    try {
+      const chiffre = await chiffrerOctets(cle.current, await blob.arrayBuffer())
+      const [statut, r] = await api('deposer', chiffre)
+      if (fin(statut)) return
+      if (statut !== 200) throw new Error()
+      memoriserLocal(r.id, blob)
+      if (await publier({ ...contenu, m: r.id })) setInfo('')
+    } catch {
+      setInfo(contenu.k === 'photo' ? 'Photo non envoyée, réessayez.' : 'Vocal non envoyé, réessayez.')
+    } finally {
+      setEnvoi(false)
+    }
+  }
+
+  const surPhoto = async (e) => {
+    const fichier = e.target.files?.[0]
+    e.target.value = ''
+    if (!fichier) return
+    try {
+      const { blob, w, h } = await preparerPhoto(fichier)
+      await envoyerMedia(blob, { k: 'photo', w, h })
+    } catch {
+      setInfo('Impossible de lire cette photo.')
+    }
+  }
+
+  const vocal = useEnregistreur(({ blob, mime, s }) => envoyerMedia(blob, { k: 'vocal', mime, s }))
+  const lancerVocal = async () => {
+    setInfo('')
+    try { await vocal.demarrer() } catch (err) {
+      setInfo(err?.name === 'NotAllowedError' ? 'Autorisez le micro pour envoyer un vocal.' : (err?.message || 'Micro indisponible.'))
     }
   }
 
@@ -294,8 +349,10 @@ function Salon({ salon, createur, onQuitter }) {
           <p className="vide">Aucun message. Effacement automatique après {duree} jour{duree > 1 ? 's' : ''} sans activité.</p>
         )}
         {messages.map((m, i) => (
-          <div key={m.ct || i} className={'bulle ' + (m.moi ? 'moi' : 'autre')}>
-            <p>{m.t}</p>
+          <div key={m.ct || i} className={'bulle ' + (m.moi ? 'moi' : 'autre') + (m.k !== 'texte' ? ' media' : '')}>
+            {m.k === 'texte' && <p>{m.t}</p>}
+            {m.k === 'photo' && <Photo m={m} cle={cle} api={api} ouvrir={setAgrandie} charge={enBas} />}
+            {m.k === 'vocal' && <Vocal m={m} cle={cle} api={api} />}
             <span>{heure(m.d)}</span>
           </div>
         ))}
@@ -303,13 +360,36 @@ function Salon({ salon, createur, onQuitter }) {
 
       {info && <p className="info">{info}</p>}
 
-      <form className="saisie" onSubmit={envoyer}>
-        <label htmlFor="message" className="cache">Message</label>
-        <textarea id="message" rows={1} maxLength={MAX_TEXTE} value={texte} placeholder={etat === 'ok' ? 'Votre message' : 'Connexion…'}
-          disabled={etat !== 'ok'} onChange={(e) => setTexte(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) envoyer(e) }} />
-        <button type="submit" className="btn principal" disabled={etat !== 'ok' || !texte.trim()}>Envoyer</button>
-      </form>
+      {vocal.enCours ? (
+        <div className="saisie enregistrement">
+          <button type="button" className="icone-btn" onClick={vocal.annuler} aria-label="Annuler le vocal"><IconeCorbeille /></button>
+          <span className="rec-point" aria-hidden="true" />
+          <span className="rec-temps">{minutes(vocal.secondes)} / {minutes(120)}</span>
+          <button type="button" className="icone-btn envoyer" onClick={vocal.envoyer} aria-label="Envoyer le vocal"><IconeEnvoyer /></button>
+        </div>
+      ) : (
+        <form className="saisie" onSubmit={envoyer}>
+          <input ref={choixPhoto} type="file" accept="image/*" className="cache" onChange={surPhoto} tabIndex={-1} />
+          <button type="button" className="icone-btn" disabled={etat !== 'ok' || envoi} onClick={() => choixPhoto.current.click()} aria-label="Envoyer une photo">
+            <IconeAppareil />
+          </button>
+          <label htmlFor="message" className="cache">Message</label>
+          <textarea id="message" rows={1} maxLength={MAX_TEXTE} value={texte} placeholder={etat === 'ok' ? 'Votre message' : 'Connexion…'}
+            disabled={etat !== 'ok'} onChange={(e) => setTexte(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) envoyer(e) }} />
+          {texte.trim() ? (
+            <button type="submit" className="icone-btn envoyer" disabled={etat !== 'ok' || envoi} aria-label="Envoyer"><IconeEnvoyer /></button>
+          ) : (
+            <button type="button" className="icone-btn" disabled={etat !== 'ok' || envoi} onClick={lancerVocal} aria-label="Enregistrer un vocal"><IconeMicro /></button>
+          )}
+        </form>
+      )}
+
+      {agrandie && (
+        <button type="button" className="visionneuse" onClick={() => setAgrandie(null)} aria-label="Fermer la photo">
+          <img src={agrandie} alt="Photo en grand" />
+        </button>
+      )}
     </main>
   )
 }

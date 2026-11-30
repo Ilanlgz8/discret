@@ -59,11 +59,11 @@ async function etatSante() {
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url))
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' }
 const SECURITE = {
-  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Permissions-Policy': 'camera=(self), microphone=(self), geolocation=()',
 }
 
 // salon -> Set de connexions WebSocket ouvertes
@@ -94,7 +94,7 @@ const server = http.createServer(async (req, res) => {
     let brut = ''
     for await (const morceau of req) {
       brut += morceau
-      if (brut.length > 64_000) { res.writeHead(413); return res.end() }
+      if (brut.length > 2_000_000) { res.writeHead(413); return res.end() }
     }
     let statut = 500, donnees = { erreur: 'serveur' }, corps = {}
     try {

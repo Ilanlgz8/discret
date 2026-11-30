@@ -70,3 +70,29 @@ button, input, textarea { font: inherit; color: inherit; }
 .statut.seul { color: var(--doux); }
 .btn.danger { border-color: var(--alerte); color: var(--alerte); }
 @media (max-width: 560px) { .barre .statut { order: 3; flex-basis: 100%; } .actions .btn { min-height: 38px; padding: 0 12px; } }
+
+/* ---------- Photos et vocaux ---------- */
+.saisie { align-items: center; }
+.icone-btn { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--accent); cursor: pointer; padding: 0; }
+.icone-btn svg { width: 27px; height: 27px; }
+.icone-btn.envoyer svg { width: 34px; height: 34px; }
+.icone-btn:disabled { opacity: .35; cursor: not-allowed; }
+.icone-btn:not(:disabled):active { transform: scale(.92); }
+
+.bulle.media { padding: 4px; }
+.bulle.media > span { padding: 0 8px 4px; }
+.photo { display: block; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 12px; overflow: hidden; }
+.photo img { display: block; width: min(260px, 62vw); height: auto; }
+.photo.attente { width: min(260px, 62vw); aspect-ratio: 4 / 3; display: grid; place-items: center; background: var(--fond); color: var(--doux); font-size: 13px; cursor: default; }
+.vocal { display: flex; align-items: center; gap: 8px; padding: 6px 6px 2px; }
+.vocal audio { width: min(230px, 56vw); height: 40px; }
+.vocal-duree { font-size: 12px; opacity: .8; }
+.media-erreur { margin: 0; padding: 8px 10px; font-size: 13px; opacity: .8; }
+
+.enregistrement { justify-content: space-between; background: var(--carte); border: 1px solid var(--ligne); border-radius: 24px; padding: 2px 4px; }
+.rec-point { width: 10px; height: 10px; border-radius: 50%; background: #e5484d; animation: clignote 1s ease-in-out infinite; }
+.rec-temps { flex: 1; font-variant-numeric: tabular-nums; font-size: 16px; }
+@keyframes clignote { 50% { opacity: .25; } }
+
+.visionneuse { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; border: 0; background: rgba(0, 0, 0, .92); cursor: zoom-out; }
+.visionneuse img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
