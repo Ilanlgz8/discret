@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: discret
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: MONGODB_URI
+        sync: false   # Render te demandera la valeur à la création (ne jamais la mettre dans le code)
+      - key: NODE_VERSION
+        value: "22"

@@ -90,6 +90,12 @@ function Salon({ salon, createur, onQuitter }) {
   useEffect(() => {
     let arret = false
     let minuterie = null
+    let enCours = false
+    let encore = false
+    let ws = null
+    let tempsReel = false      // true quand le serveur (Render) prévient en direct par WebSocket
+    let dejaConnecte = false
+    let relance = null
 
     const lire = async (liste) => {
       const sortie = []
@@ -100,12 +106,22 @@ function Salon({ salon, createur, onQuitter }) {
       return sortie
     }
 
-    // Demande les nouveaux messages : toutes les 2 s si la page est visible, 15 s sinon
+    // Prochain relevé automatique :
+    // - temps réel (Render) : le serveur prévient, simple vérification toutes les 30 s si la page est visible ;
+    // - sinon (Vercel) : toutes les 3 s si la page est visible, AUCUN relevé quand l'onglet est caché.
+    const planifier = () => {
+      clearTimeout(minuterie)
+      if (arret || document.hidden) return
+      minuterie = setTimeout(relever, tempsReel ? 30000 : 3000)
+    }
+
     const relever = async () => {
       if (arret) return
+      if (enCours) { encore = true; return }   // un relevé à la fois
+      enCours = true
       try {
         const [statut, r] = await api('lire', { depuis: depuis.current })
-        if (fin(statut)) return
+        if (fin(statut)) { arret = true; return }
         if (statut !== 200) throw new Error()
         const nouveaux = await lire(r.messages || [])
         if (nouveaux.length) {
@@ -115,15 +131,45 @@ function Salon({ salon, createur, onQuitter }) {
             return [...l, ...nouveaux.filter((x) => !vus.has(x.ct))]
           })
         }
-        setAutre(!!r.autre)
+        if (!tempsReel) setAutre(!!r.autre)
         setDuree(r.duree)
         setEtat('ok')
       } catch {
         setEtat('coupe')
+      } finally {
+        enCours = false
       }
-      if (!arret) minuterie = setTimeout(relever, document.hidden ? 15000 : 2000)
+      if (encore) { encore = false; return relever() }
+      planifier()
     }
-    const surVisibilite = () => { if (!document.hidden) { clearTimeout(minuterie); relever() } }
+
+    // WebSocket : marche sur Render (serveur Node), échoue sans gêne sur Vercel
+    const connecter = () => {
+      if (arret) return
+      try {
+        ws = new WebSocket(`${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/ws`)
+      } catch { return }
+      ws.onopen = () => ws.send(JSON.stringify({ type: 'suivre', salon: salon.salon, client: client.current }))
+      ws.onmessage = (e) => {
+        let m
+        try { m = JSON.parse(e.data) } catch { return }
+        if (m.type === 'presence') {
+          if (!tempsReel) { tempsReel = true; dejaConnecte = true; planifier() }
+          setAutre(!!m.autre)
+        }
+        if (m.type === 'nouveau') relever()
+        if (m.type === 'efface') { arret = true; setMessages([]); setEtat('efface') }
+      }
+      ws.onclose = () => {
+        const etaitTempsReel = tempsReel
+        tempsReel = false
+        if (arret) return
+        if (etaitTempsReel) relever()                       // on repasse aux relevés réguliers
+        if (dejaConnecte) relance = setTimeout(connecter, 5000) // le serveur a redémarré : on se reconnecte
+      }
+    }
+
+    const surVisibilite = () => { if (!document.hidden) relever(); else clearTimeout(minuterie) }
 
     ;(async () => {
       cle.current = await importerCle(salon.cle)
@@ -132,10 +178,17 @@ function Salon({ salon, createur, onQuitter }) {
         if (fin(statut)) return
       } catch { /* réessayé par relever() */ }
       relever()
+      connecter()
       document.addEventListener('visibilitychange', surVisibilite)
     })()
 
-    return () => { arret = true; clearTimeout(minuterie); document.removeEventListener('visibilitychange', surVisibilite) }
+    return () => {
+      arret = true
+      clearTimeout(minuterie)
+      clearTimeout(relance)
+      if (ws) ws.close()
+      document.removeEventListener('visibilitychange', surVisibilite)
+    }
   }, [salon])
 
   useEffect(() => { bas.current && bas.current.scrollIntoView({ block: 'end' }) }, [messages])

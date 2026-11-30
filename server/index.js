@@ -1,0 +1,117 @@
+// Serveur Node pour Render (et pour tester en local).
+// - Sert l'application construite (dist) avec des en-têtes de sécurité.
+// - /api/salon : la même API que sur Vercel (messages chiffrés gardés dans MongoDB).
+// - /ws : WebSocket qui PRÉVIENT instantanément qu'il y a du nouveau (il ne transporte aucun message).
+// Le serveur ne voit jamais la clé : elle reste dans le #fragment du lien, côté navigateur.
+import http from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { extname, join, normalize } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { WebSocketServer } from 'ws'
+import { traiter, estMembre, idValide } from '../lib/api.js'
+
+const PORT = process.env.PORT || 3000
+const DIST = fileURLToPath(new URL('../dist/', import.meta.url))
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' }
+const SECURITE = {
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+}
+
+// salon -> Set de connexions WebSocket ouvertes
+const abonnes = new Map()
+const envoyerWs = (ws, data) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(data))
+const prevenir = (salon, data) => (abonnes.get(salon) || []).forEach((ws) => envoyerWs(ws, data))
+
+// Dit à chaque appareil si l'AUTRE appareil est connecté en ce moment
+function presence(salon) {
+  const liste = [...(abonnes.get(salon) || [])]
+  liste.forEach((ws) => envoyerWs(ws, { type: 'presence', autre: liste.some((x) => x.client !== ws.client) }))
+}
+
+const server = http.createServer(async (req, res) => {
+  const chemin = new URL(req.url, 'http://x').pathname
+
+  if (chemin === '/api/salon') {
+    if (req.method !== 'POST') {
+      res.writeHead(405, { ...SECURITE, 'Content-Type': 'application/json' })
+      return res.end('{"erreur":"methode"}')
+    }
+    let brut = ''
+    for await (const morceau of req) {
+      brut += morceau
+      if (brut.length > 64_000) { res.writeHead(413); return res.end() }
+    }
+    let statut = 500, donnees = { erreur: 'serveur' }, corps = {}
+    try {
+      corps = JSON.parse(brut || '{}')
+      ;[statut, donnees] = await traiter(corps)
+    } catch { /* réponse 500 */ }
+    res.writeHead(statut, { ...SECURITE, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+    res.end(JSON.stringify(donnees))
+    // Temps réel : on prévient les appareils connectés
+    if (statut === 200 && corps.action === 'envoyer') prevenir(corps.salon, { type: 'nouveau' })
+    if (statut === 200 && corps.action === 'effacer') prevenir(corps.salon, { type: 'efface' })
+    return
+  }
+
+  try {
+    const fichier = normalize(join(DIST, chemin === '/' ? 'index.html' : decodeURIComponent(chemin)))
+    if (!fichier.startsWith(DIST)) throw new Error()
+    const contenu = await readFile(fichier)
+    res.writeHead(200, { ...SECURITE, 'Content-Type': TYPES[extname(fichier)] || 'application/octet-stream' })
+    res.end(contenu)
+  } catch {
+    try {
+      res.writeHead(200, { ...SECURITE, 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-store' })
+      res.end(await readFile(join(DIST, 'index.html')))
+    } catch {
+      res.writeHead(500).end('Lancez d’abord « npm run build ».')
+    }
+  }
+})
+
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 1024 })
+
+wss.on('connection', (ws) => {
+  ws.vivant = true
+  ws.on('pong', () => { ws.vivant = true })
+
+  ws.on('message', async (brut) => {
+    let m
+    try { m = JSON.parse(brut) } catch { return }
+    // Un appareil s'abonne à SON salon : on vérifie qu'il en est bien membre
+    if (m.type === 'suivre' && !ws.salon && idValide(m.salon) && idValide(m.client)) {
+      try {
+        if (!(await estMembre(m.salon, m.client))) return ws.close()
+      } catch { return ws.close() }
+      ws.salon = m.salon
+      ws.client = m.client
+      if (!abonnes.has(m.salon)) abonnes.set(m.salon, new Set())
+      abonnes.get(m.salon).add(ws)
+      presence(m.salon)
+    }
+  })
+
+  ws.on('close', () => {
+    const liste = abonnes.get(ws.salon)
+    if (!liste) return
+    liste.delete(ws)
+    if (liste.size === 0) abonnes.delete(ws.salon)
+    else presence(ws.salon)
+  })
+})
+
+// Coupe les connexions mortes toutes les 30 s
+setInterval(() => {
+  wss.clients.forEach((ws) => {
+    if (!ws.vivant) return ws.terminate()
+    ws.vivant = false
+    ws.ping()
+  })
+}, 30_000).unref()
+
+server.listen(PORT, () => console.log(`Discret : http://localhost:${PORT} (${process.env.MONGODB_URI ? 'MongoDB' : 'stockage en mémoire'})`))
