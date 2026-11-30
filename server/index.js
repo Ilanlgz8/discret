@@ -11,6 +11,39 @@ import { WebSocketServer } from 'ws'
 import { traiter, estMembre, idValide, sante } from '../lib/api.js'
 
 const PORT = process.env.PORT || 3000
+
+// Stockage : sur Render, le serveur confie les messages (chiffrés) à l'API Vercel, déjà reliée à MongoDB.
+// Aucun mot de passe de base de données n'est donc nécessaire sur Render. Render ne garde que le temps réel.
+// API_DISTANTE="" (vide) force le stockage local (MONGODB_URI ou mémoire).
+const DISTANTE = (process.env.API_DISTANTE ?? (process.env.RENDER ? 'https://discret-xi.vercel.app' : '')).replace(/\/+$/, '')
+
+async function appelerApi(corps) {
+  if (!DISTANTE) return traiter(corps)
+  const r = await fetch(`${DISTANTE}/api/salon`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(corps),
+    signal: AbortSignal.timeout(10_000),
+  })
+  return [r.status, await r.json().catch(() => ({ erreur: 'serveur' }))]
+}
+
+async function verifierMembre(salon, client) {
+  if (!DISTANTE) return estMembre(salon, client)
+  // "lire" avec une date dans le futur : ne renvoie aucun message, mais répond 200 seulement pour un membre
+  const [statut] = await appelerApi({ action: 'lire', salon, client, depuis: 9e15 })
+  return statut === 200
+}
+
+async function etatSante() {
+  if (!DISTANTE) return sante()
+  try {
+    const r = await fetch(`${DISTANTE}/api/sante`, { signal: AbortSignal.timeout(10_000) })
+    return [r.status, { ...(await r.json()), via: DISTANTE }]
+  } catch (e) {
+    return [502, { ok: false, via: DISTANTE, erreur: e?.name || 'Erreur' }]
+  }
+}
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url))
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' }
 const SECURITE = {
@@ -36,7 +69,7 @@ const server = http.createServer(async (req, res) => {
   const chemin = new URL(req.url, 'http://x').pathname
 
   if (chemin === '/api/sante') {
-    const [statut, donnees] = await sante()
+    const [statut, donnees] = await etatSante()
     res.writeHead(statut, { ...SECURITE, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
     return res.end(JSON.stringify(donnees))
   }
@@ -54,7 +87,7 @@ const server = http.createServer(async (req, res) => {
     let statut = 500, donnees = { erreur: 'serveur' }, corps = {}
     try {
       corps = JSON.parse(brut || '{}')
-      ;[statut, donnees] = await traiter(corps)
+      ;[statut, donnees] = await appelerApi(corps)
     } catch (e) {
       console.error('[discret] erreur API :', e?.name, String(e?.message || e).replace(/mongodb(\+srv)?:\/\/\S+/gi, '[connexion masquée]'))
     }
@@ -94,7 +127,7 @@ wss.on('connection', (ws) => {
     // Un appareil s'abonne à SON salon : on vérifie qu'il en est bien membre
     if (m.type === 'suivre' && !ws.salon && idValide(m.salon) && idValide(m.client)) {
       try {
-        if (!(await estMembre(m.salon, m.client))) return ws.close()
+        if (!(await verifierMembre(m.salon, m.client))) return ws.close()
       } catch { return ws.close() }
       ws.salon = m.salon
       ws.client = m.client
@@ -122,4 +155,4 @@ setInterval(() => {
   })
 }, 30_000).unref()
 
-server.listen(PORT, () => console.log(`Discret : http://localhost:${PORT} (${process.env.MONGODB_URI ? 'MongoDB' : 'stockage en mémoire'})`))
+server.listen(PORT, () => console.log(`Discret : http://localhost:${PORT} (stockage : ${DISTANTE ? 'API ' + DISTANTE : process.env.MONGODB_URI ? 'MongoDB' : 'mémoire'})`))
