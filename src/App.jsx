@@ -150,7 +150,8 @@ function Salon({ salon, createur, onQuitter }) {
       const [statut, r] = await api('envoyer', paquet)
       if (fin(statut)) return
       if (statut !== 200) throw new Error()
-      setMessages((l) => [...l, { moi: true, t, d: r.d, ct: paquet.ct }])
+      // Le relevé automatique a pu ramener ce message pendant l'envoi : on ne l'ajoute qu'une fois
+      setMessages((l) => (l.some((x) => x.ct === paquet.ct) ? l : [...l, { moi: true, t, d: r.d, ct: paquet.ct }]))
       setTexte('')
       setInfo('')
     } catch {
