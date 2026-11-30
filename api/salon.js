@@ -7,7 +7,8 @@ export default async function handler(req, res) {
   try {
     const [statut, donnees] = await traiter(req.body)
     res.status(statut).json(donnees)
-  } catch {
+  } catch (e) {
+    console.error('[discret] erreur API :', e?.name, String(e?.message || e).replace(/mongodb(\+srv)?:\/\/\S+/gi, '[connexion masquée]'))
     res.status(500).json({ erreur: 'serveur' })
   }
 }

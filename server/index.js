@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
-import { traiter, estMembre, idValide } from '../lib/api.js'
+import { traiter, estMembre, idValide, sante } from '../lib/api.js'
 
 const PORT = process.env.PORT || 3000
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url))
@@ -35,6 +35,12 @@ function presence(salon) {
 const server = http.createServer(async (req, res) => {
   const chemin = new URL(req.url, 'http://x').pathname
 
+  if (chemin === '/api/sante') {
+    const [statut, donnees] = await sante()
+    res.writeHead(statut, { ...SECURITE, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+    return res.end(JSON.stringify(donnees))
+  }
+
   if (chemin === '/api/salon') {
     if (req.method !== 'POST') {
       res.writeHead(405, { ...SECURITE, 'Content-Type': 'application/json' })
@@ -49,7 +55,9 @@ const server = http.createServer(async (req, res) => {
     try {
       corps = JSON.parse(brut || '{}')
       ;[statut, donnees] = await traiter(corps)
-    } catch { /* réponse 500 */ }
+    } catch (e) {
+      console.error('[discret] erreur API :', e?.name, String(e?.message || e).replace(/mongodb(\+srv)?:\/\/\S+/gi, '[connexion masquée]'))
+    }
     res.writeHead(statut, { ...SECURITE, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
     res.end(JSON.stringify(donnees))
     // Temps réel : on prévient les appareils connectés
