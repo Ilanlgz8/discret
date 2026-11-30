@@ -433,19 +433,52 @@ function Salon({ salon, onQuitter }) {
     setTimeout(() => el.classList.remove('surligne'), 1200)
   }
 
-  // ---------- Appui long ----------
+  // ---------- Appui long (menu) et glisser vers la droite (répondre, comme sur Snap) ----------
   const appui = useRef(null)
+  const SEUIL_GLISSE = 64
   const debutAppui = (m) => (e) => {
     if (e.button && e.button !== 0) return
-    const x = e.clientX, y = e.clientY
-    appui.current = { x, y, long: false, minuteur: setTimeout(() => { appui.current.long = true; navigator.vibrate?.(12); setMenu(m) }, 420) }
+    const ligne = e.currentTarget.parentElement
+    appui.current = {
+      m, ligne, x: e.clientX, y: e.clientY, long: false, glisse: false, dx: 0,
+      minuteur: setTimeout(() => { if (!appui.current || appui.current.glisse) return; appui.current.long = true; navigator.vibrate?.(12); setMenu(m) }, 420),
+    }
   }
   const bougeAppui = (e) => {
     const a = appui.current
-    if (a && Math.hypot(e.clientX - a.x, e.clientY - a.y) > 10) { clearTimeout(a.minuteur); appui.current = null }
+    if (!a || a.long) return
+    const dx = e.clientX - a.x, dy = e.clientY - a.y
+    if (!a.glisse) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { clearTimeout(a.minuteur); appui.current = null; return } // défilement
+      if (dx > 10 && dx > Math.abs(dy)) {
+        a.glisse = true
+        clearTimeout(a.minuteur)
+        try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* rien */ }
+        a.ligne.classList.add('glisse')
+      } else return
+    }
+    a.dx = Math.max(0, Math.min(dx, 90))
+    const icone = a.ligne.querySelector('.glisse-icone')
+    a.ligne.style.transform = `translateX(${a.dx}px)`
+    if (icone) icone.style.opacity = String(Math.min(1, a.dx / SEUIL_GLISSE))
+    if (a.dx >= SEUIL_GLISSE && !a.vibre) { a.vibre = true; navigator.vibrate?.(10) }
   }
-  const finAppui = () => { if (appui.current) clearTimeout(appui.current.minuteur) }
-  const bloquerSiLong = (e) => { if (appui.current?.long) { e.preventDefault(); e.stopPropagation(); appui.current = null } }
+  const finAppui = () => {
+    const a = appui.current
+    if (!a) return
+    clearTimeout(a.minuteur)
+    if (a.glisse) {
+      a.ligne.classList.remove('glisse')
+      a.ligne.style.transform = ''
+      const icone = a.ligne.querySelector('.glisse-icone')
+      if (icone) icone.style.opacity = ''
+      if (a.dx >= SEUIL_GLISSE) repondre(a.m)
+      a.bloquerClic = true
+    }
+  }
+  const bloquerSiLong = (e) => {
+    if (appui.current?.long || appui.current?.bloquerClic) { e.preventDefault(); e.stopPropagation(); appui.current = null }
+  }
 
   // ---------- Écrans de fin ----------
   if (etat === 'plein' || etat === 'efface') {
@@ -489,6 +522,7 @@ function Salon({ salon, onQuitter }) {
           const cite = m.rep && messages.find((x) => x.id === m.rep.r)
           return (
             <div key={m.ct} data-id={m.id} className={'ligne-msg ' + (m.moi ? 'moi' : 'autre') + (lesReacs.length ? ' avec-reac' : '')}>
+              <span className="glisse-icone" aria-hidden="true"><IconeRepondre /></span>
               <div className={'bulle ' + (m.k !== 'texte' ? 'media' : '')}
                 onPointerDown={debutAppui(m)} onPointerMove={bougeAppui} onPointerUp={finAppui} onPointerCancel={finAppui}
                 onClickCapture={bloquerSiLong} onContextMenu={(e) => { e.preventDefault(); setMenu(m) }}>
