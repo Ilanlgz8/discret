@@ -12,10 +12,22 @@ import { traiter, estMembre, idValide, sante } from '../lib/api.js'
 
 const PORT = process.env.PORT || 3000
 
-// Stockage : sur Render, le serveur confie les messages (chiffrés) à l'API Vercel, déjà reliée à MongoDB.
-// Aucun mot de passe de base de données n'est donc nécessaire sur Render. Render ne garde que le temps réel.
-// API_DISTANTE="" (vide) force le stockage local (MONGODB_URI ou mémoire).
-const DISTANTE = (process.env.API_DISTANTE ?? (process.env.RENDER ? 'https://discret-xi.vercel.app' : '')).replace(/\/+$/, '')
+// Stockage :
+// 1. MONGODB_URI renseignée et joignable → le serveur parle directement à MongoDB (Vercel n'est pas utilisé).
+// 2. Sinon, sur Render → il confie les messages (chiffrés) à l'API Vercel, déjà reliée à MongoDB (secours).
+// 3. Sinon (en local) → stockage en mémoire.
+const SECOURS = (process.env.API_DISTANTE || (process.env.RENDER ? 'https://discret-xi.vercel.app' : '')).replace(/\/+$/, '')
+let DISTANTE = ''
+
+async function choisirStockage() {
+  if (process.env.MONGODB_URI) {
+    const [statut, etat] = await sante()
+    if (statut === 200) { DISTANTE = ''; return 'MongoDB (direct)' }
+    console.error('[discret] MONGODB_URI ne marche pas :', etat.detail || etat.erreur)
+  }
+  DISTANTE = SECOURS
+  return DISTANTE ? `API ${DISTANTE} (secours)` : 'mémoire'
+}
 
 async function appelerApi(corps) {
   if (!DISTANTE) return traiter(corps)
@@ -155,4 +167,5 @@ setInterval(() => {
   })
 }, 30_000).unref()
 
-server.listen(PORT, () => console.log(`Discret : http://localhost:${PORT} (stockage : ${DISTANTE ? 'API ' + DISTANTE : process.env.MONGODB_URI ? 'MongoDB' : 'mémoire'})`))
+const mode = await choisirStockage()
+server.listen(PORT, () => console.log(`Discret : http://localhost:${PORT} (stockage : ${mode})`))

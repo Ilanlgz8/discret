@@ -8,8 +8,8 @@ services:
     startCommand: npm start
     healthCheckPath: /
     envVars:
-      # Les messages chiffrés sont stockés via l'API Vercel (déjà reliée à MongoDB) : aucun mot de passe ici.
-      - key: API_DISTANTE
-        value: https://discret-xi.vercel.app
+      # Connexion directe à MongoDB (Vercel n'est alors pas utilisé). Sans elle, le serveur passe par l'API Vercel.
+      - key: MONGODB_URI
+        sync: false
       - key: NODE_VERSION
         value: "22"
