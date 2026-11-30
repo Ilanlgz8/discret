@@ -17,15 +17,22 @@ export function nouveauSalon() {
   return { salon: b64url(aleatoire(16)), cle: b64url(aleatoire(32)) }
 }
 
-// Lit "#s=...&k=..." dans l'adresse
-export function lireFragment(hash) {
-  const p = new URLSearchParams(hash.replace(/^#/, ''))
-  const salon = p.get('s'), cle = p.get('k')
+// Lit "#s=...&k=...[&a=...]" dans l'adresse (ou dans un lien collé). a = lien perso (identifiant d'appareil)
+export function lireFragment(texte) {
+  const p = new URLSearchParams(String(texte || '').replace(/^[^#]*#/, ''))
+  const salon = p.get('s'), cle = p.get('k'), appareil = p.get('a')
   if (!salon || !cle || !/^[A-Za-z0-9_-]{22}$/.test(salon) || !/^[A-Za-z0-9_-]{43}$/.test(cle)) return null
-  return { salon, cle }
+  return { salon, cle, ...(appareil && /^[A-Za-z0-9_-]{22}$/.test(appareil) && { appareil }) }
 }
 
 export const fragment = ({ salon, cle }) => `#s=${salon}&k=${cle}`
+export const fragmentPerso = ({ salon, cle }) => `#s=${salon}&k=${cle}&a=${identifiantClient()}`
+
+// L'app installée (écran d'accueil) reprend l'identité de l'appareil qui a ouvert le lien perso :
+// elle n'est donc pas comptée comme un 3e appareil.
+export function adopterIdentifiant(id) {
+  try { localStorage.setItem('discret-appareil', id) } catch { /* stockage bloqué */ }
+}
 
 export function importerCle(cle) {
   return crypto.subtle.importKey('raw', deB64url(cle), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])

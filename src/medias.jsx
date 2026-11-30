@@ -45,6 +45,24 @@ export const IconeCorbeille = () => (
   </Svg>
 )
 
+export const IconeRetour = () => (<Svg><path d="M15 4.5 7.5 12l7.5 7.5" /></Svg>)
+export const IconeLien = () => (
+  <Svg>
+    <path d="M10 14a4.2 4.2 0 0 0 6 0l3-3a4.2 4.2 0 0 0-6-6l-1 1" />
+    <path d="M14 10a4.2 4.2 0 0 0-6 0l-3 3a4.2 4.2 0 0 0 6 6l1-1" />
+  </Svg>
+)
+export const IconePalette = () => (
+  <Svg>
+    <path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.9 1.8-1.8 0-1.3-1-1.6-1-2.7 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3Z" />
+    <circle cx="7.6" cy="11" r="1.1" /><circle cx="10.4" cy="7.4" r="1.1" /><circle cx="14.8" cy="7.6" r="1.1" />
+  </Svg>
+)
+export const IconeRepondre = () => (<Svg><path d="M9.5 6 4 11.5 9.5 17" /><path d="M4.5 11.5H14a6 6 0 0 1 6 6v1" /></Svg>)
+export const IconeCopier = () => (<Svg><rect x="8.5" y="8.5" width="11" height="11" rx="2.4" /><path d="M15.5 8.5V6.9a2.4 2.4 0 0 0-2.4-2.4H6.9a2.4 2.4 0 0 0-2.4 2.4v6.2a2.4 2.4 0 0 0 2.4 2.4h1.6" /></Svg>)
+export const IconeFermer = () => (<Svg><path d="M6 6l12 12M18 6 6 18" /></Svg>)
+export const IconePlus = () => (<Svg><path d="M12 5v14M5 12h14" /></Svg>)
+
 // ---------- Photo : réduite et recompressée en JPEG avant chiffrement ----------
 export async function preparerPhoto(fichier) {
   const url = URL.createObjectURL(fichier)
