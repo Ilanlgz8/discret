@@ -152,10 +152,28 @@ export function memoriserLocal(id, blob) {
   cache.set(id, blob.arrayBuffer().then((octets) => ({ url: URL.createObjectURL(blob), octets })))
 }
 
-function useMedia(id, mime, cle, api) {
+// Visible (ou presque) à l'écran ? Tant que non, rien n'est téléchargé : ça économise la bande passante.
+function useVisible() {
+  const ref = useRef(null)
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || visible) return
+    if (!('IntersectionObserver' in window)) { setVisible(true); return }
+    const obs = new IntersectionObserver((entrees) => {
+      if (entrees.some((e) => e.isIntersecting)) { setVisible(true); obs.disconnect() }
+    }, { rootMargin: '400px 0px' })
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [visible])
+  return [ref, visible]
+}
+
+function useMedia(id, mime, cle, api, actif = true) {
   const [media, setMedia] = useState(null)
   const [erreur, setErreur] = useState(false)
   useEffect(() => {
+    if (!actif && !cache.has(id)) return
     let vivant = true
     if (!cache.has(id)) {
       cache.set(id, (async () => {
@@ -168,14 +186,21 @@ function useMedia(id, mime, cle, api) {
     }
     cache.get(id).then((m) => vivant && setMedia(m)).catch(() => { cache.delete(id); if (vivant) setErreur(true) })
     return () => { vivant = false }
-  }, [id])
+  }, [id, actif])
   return { url: media?.url, octets: media?.octets, erreur }
 }
 
 export function Photo({ m, cle, api, ouvrir, charge }) {
-  const { url, erreur } = useMedia(m.m, 'image/jpeg', cle, api)
+  const [ref, visible] = useVisible()
+  const { url, erreur } = useMedia(m.m, 'image/jpeg', cle, api, visible)
   if (erreur) return <p className="media-erreur">Photo indisponible</p>
-  if (!url) return <div className="photo attente" aria-label="Chargement de la photo">Chargement…</div>
+  if (!url) {
+    return (
+      <div ref={ref} className="photo attente" aria-label="Chargement de la photo">
+        <svg viewBox={`0 0 ${m.w || 4} ${m.h || 3}`} aria-hidden="true" />
+      </div>
+    )
+  }
   return (
     <button type="button" className="photo" onClick={() => ouvrir(url)} aria-label="Agrandir la photo">
       <img src={url} width={m.w} height={m.h} alt="Photo" onLoad={charge} />
@@ -211,7 +236,8 @@ const IconePause = () => (<Svg plein><rect x="6.5" y="5" width="4" height="14" r
 const VITESSES = [1, 1.5, 2]
 
 export function Vocal({ m, cle, api }) {
-  const { url, octets, erreur } = useMedia(m.m, m.mime || 'audio/mp4', cle, api)
+  const [ref, visible] = useVisible()
+  const { url, octets, erreur } = useMedia(m.m, m.mime || 'audio/mp4', cle, api, visible)
   const [pics, setPics] = useState(null)
   const [lecture, setLecture] = useState(false)
   const [position, setPosition] = useState(0)
@@ -252,7 +278,7 @@ export function Vocal({ m, cle, api }) {
   const barres = pics || Array.from({ length: BARRES }, () => 0.25)
 
   return (
-    <div className="vocal">
+    <div className="vocal" ref={ref}>
       <button type="button" className="vocal-lire" onClick={basculer} disabled={!url} aria-label={lecture ? 'Pause' : 'Écouter'}>
         {lecture ? <IconePause /> : <IconeLecture />}
       </button>

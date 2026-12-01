@@ -132,7 +132,9 @@ html:has(.chat), html:has(.chat) body { height: 100%; overflow: hidden; overscro
 .bulle.media .citation { margin: 4px 4px 6px; width: auto; }
 .photo { display: block; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 18px; overflow: hidden; }
 .photo img { display: block; width: min(260px, 64vw); height: auto; -webkit-user-drag: none; }
-.photo.attente { width: min(260px, 64vw); aspect-ratio: 4 / 3; display: grid; place-items: center; background: rgba(0, 0, 0, .2); font-size: 13px; cursor: default; }
+.photo.attente { width: min(260px, 64vw); background: rgba(0, 0, 0, .2); cursor: default; animation: pulse 1.4s ease-in-out infinite; }
+.photo.attente svg { display: block; width: 100%; height: auto; }
+@keyframes pulse { 50% { opacity: .55; } }
 .media-erreur { margin: 0; padding: 8px 10px; font-size: 13px; opacity: .8; }
 
 .info { margin: 0 auto; padding: 4px 14px; font-size: 13px; color: var(--alerte); text-align: center; }
