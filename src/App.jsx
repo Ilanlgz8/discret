@@ -192,6 +192,8 @@ function Salon({ salon, onQuitter }) {
   const [ephem, setEphem] = useState(() => lireConversations().find((c) => c.salon === salon.salon)?.ephem || 'off')
   const ephemD = useRef(0)
   const vusSignales = useRef(new Set())
+  const evenementsAVoir = useRef([]) // réactions/modifs éphémères « après lecture » reçues
+  const [vuTic, setVuTic] = useState(0)
   const [duree, setDuree] = useState(null)
   const [texte, setTexte] = useState('')
   const [feuille, setFeuille] = useState(null)    // null | 'lien' | 'theme' | 'supprimer'
@@ -238,6 +240,7 @@ function Salon({ salon, onQuitter }) {
   const integrer = (elements) => {
     const affiches = []
     for (const el of [...elements].sort((a, b) => a.d - b.d)) {
+      if (el.apresVu && !el.moi && ['reac', 'modif', 'suppr'].includes(el.k)) { evenementsAVoir.current.push(el.id); setVuTic((x) => x + 1) }
       if (el.k === 'modif') {
         setModifs((x) => (x[el.r] && x[el.r].d > el.d ? x : { ...x, [el.r]: { t: el.t, moi: el.moi, d: el.d } }))
       } else if (el.k === 'suppr') {
@@ -409,16 +412,19 @@ function Salon({ salon, onQuitter }) {
     const signaler = () => {
       if (document.hidden || etat !== 'ok') return
       const aVoir = messages.filter((m) => !m.moi && m.apresVu && !vusSignales.current.has(m.id))
-      if (!aVoir.length) return
-      aVoir.forEach((m) => vusSignales.current.add(m.id))
-      api('vu', { ids: aVoir.map((m) => m.id), medias: aVoir.filter((m) => m.m).map((m) => m.m) }).catch(() => {
-        aVoir.forEach((m) => vusSignales.current.delete(m.id))
+      const evts = evenementsAVoir.current.filter((id) => !vusSignales.current.has(id))
+      evenementsAVoir.current = []
+      if (!aVoir.length && !evts.length) return
+      const ids = [...aVoir.map((m) => m.id), ...evts]
+      ids.forEach((id) => vusSignales.current.add(id))
+      api('vu', { ids, medias: aVoir.filter((m) => m.m).map((m) => m.m) }).catch(() => {
+        ids.forEach((id) => vusSignales.current.delete(id))
       })
     }
     signaler()
     document.addEventListener('visibilitychange', signaler)
     return () => document.removeEventListener('visibilitychange', signaler)
-  }, [messages, etat])
+  }, [messages, etat, vuTic])
 
   // Les messages à durée fixe disparaissent de l'écran à l'heure dite
   const [, setTic] = useState(0)
@@ -443,10 +449,15 @@ function Salon({ salon, onQuitter }) {
 
   // ---------- Envois ----------
   const KINDS_EPHEMERES = ['photo', 'vocal', undefined] // texte = pas de k
-  const publier = async (contenu) => {
+  // lie = message auquel ce contenu se rapporte (réaction, modification, réponse) :
+  // s'il est éphémère, ce contenu disparaît avec lui (rien ne reste dans la base)
+  const publier = async (contenu, lie = null) => {
     const paquet = await chiffrer(cle.current, contenu)
-    const eph = ephem !== 'off' && KINDS_EPHEMERES.includes(contenu.k) ? ephem : undefined
-    const [statut, r] = await api('envoyer', { ...paquet, ...(eph && { eph }) })
+    let eph = ephem !== 'off' && KINDS_EPHEMERES.includes(contenu.k) ? ephem : undefined
+    let finLiee
+    if (lie?.fin) finLiee = eph && eph !== 'vu' ? Math.min(lie.fin, Date.now() + Number(eph) * 1000) : lie.fin
+    else if (lie?.apresVu) eph = 'vu'
+    const [statut, r] = await api('envoyer', { ...paquet, ...(eph && { eph }), ...(finLiee && { fin: finLiee }) })
     if (fin(statut)) return false
     if (statut !== 200) throw new Error()
     const el = versElement(contenu, { id: paquet.iv, moi: true, d: r.d, ct: paquet.ct, ...(r.fin && { fin: r.fin }), ...(r.apresVu && { apresVu: true }) })
@@ -461,8 +472,8 @@ function Salon({ salon, onQuitter }) {
     setEnvoi(true)
     try {
       const contenu = edition ? { k: 'modif', r: edition.id, t }
-        : reponse ? { t, rep: { r: reponse.id, a: apercuDe(reponse) } } : { t }
-      if (await publier(contenu)) { setTexte(''); setReponse(null); setEdition(null); setInfo('') }
+        : reponse ? { t, rep: { r: reponse.id, a: reponse.fin || reponse.apresVu ? 'Message éphémère' : apercuDe(reponse) } } : { t }
+      if (await publier(contenu, edition || reponse)) { setTexte(''); setReponse(null); setEdition(null); setInfo('') }
     } catch {
       setInfo('Message non envoyé, vérifiez la connexion et réessayez.')
     } finally {
@@ -529,7 +540,7 @@ function Salon({ salon, onQuitter }) {
   const reagir = async (m, e) => {
     setMenu(null)
     const actuelle = reacs[m.id]?.moi
-    try { await publier({ k: 'reac', r: m.id, e: actuelle === e ? '' : e }) } catch { setInfo('Réaction non envoyée.') }
+    try { await publier({ k: 'reac', r: m.id, e: actuelle === e ? '' : e }, m) } catch { setInfo('Réaction non envoyée.') }
   }
 
   const repondre = (m) => { setMenu(null); setEdition(null); setReponse(m); setTimeout(() => saisie.current?.focus(), 50) }
@@ -539,7 +550,7 @@ function Salon({ salon, onQuitter }) {
     setMenu(null)
     try {
       if (m.k === 'photo' || m.k === 'vocal') { await api('retirer', { id: m.m }); oublierMedia(m.m) }
-      await publier({ k: 'suppr', r: m.id })
+      await publier({ k: 'suppr', r: m.id }, m)
     } catch { setInfo('Message non supprimé, réessayez.') }
   }
 
