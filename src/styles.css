@@ -133,8 +133,6 @@ html:has(.chat), html:has(.chat) body { height: 100%; overflow: hidden; overscro
 .photo { display: block; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 18px; overflow: hidden; }
 .photo img { display: block; width: min(260px, 64vw); height: auto; -webkit-user-drag: none; }
 .photo.attente { width: min(260px, 64vw); aspect-ratio: 4 / 3; display: grid; place-items: center; background: rgba(0, 0, 0, .2); font-size: 13px; cursor: default; }
-.vocal { display: flex; align-items: center; gap: 8px; padding: 6px 6px 2px; }
-.vocal audio { width: min(240px, 58vw); height: 40px; }
 .media-erreur { margin: 0; padding: 8px 10px; font-size: 13px; opacity: .8; }
 
 .info { margin: 0 auto; padding: 4px 14px; font-size: 13px; color: var(--alerte); text-align: center; }
@@ -249,3 +247,66 @@ html:has(.chat), html:has(.chat) body { height: 100%; overflow: hidden; overscro
 .apercu-sunset { background: linear-gradient(170deg, #2b1055, #e0674b); --apercu-bulle: #feb47b; }
 .apercu-nuit { background: #000; --apercu-bulle: #3a3a3f; }
 .apercu-clair { background: linear-gradient(170deg, #f7f5ff, #e2e6f0); --apercu-bulle: #8b6cff; }
+
+/* ================= Fil : dates, groupes, animations ================= */
+.separateur-jour { align-self: center; margin: 14px 0 6px; padding: 4px 12px; border-radius: 999px; background: rgba(0, 0, 0, .2); font-size: 12px; font-weight: 600; color: var(--doux); }
+[data-theme="clair"] .separateur-jour { background: rgba(0, 0, 0, .06); }
+
+/* Bulles groupées : coins « collés » côté auteur, peu d'espace entre elles */
+.ligne-msg.suite { margin-top: 1px; }
+.moi.continue .bulle { border-bottom-right-radius: 7px; }
+.moi.suite .bulle { border-top-right-radius: 7px; }
+.autre.continue .bulle { border-bottom-left-radius: 7px; }
+.autre.suite .bulle { border-top-left-radius: 7px; }
+.moi:not(.continue):not(.suite) .bulle { border-bottom-right-radius: 7px; }
+.moi.suite:not(.continue) .bulle { border-bottom-right-radius: 7px; }
+.continue .bulle { padding-bottom: 9px; }
+.bulle.media:not(:has(.heure)) { padding-bottom: 4px; }
+
+.ligne-msg.arrive { animation: arrive .32s cubic-bezier(.2, .9, .3, 1.15); }
+.moi.arrive { transform-origin: bottom right; }
+.autre.arrive { transform-origin: bottom left; }
+@keyframes arrive { from { opacity: 0; transform: translateY(12px) scale(.92); } }
+@media (prefers-reduced-motion: reduce) { .ligne-msg.arrive { animation: none; } }
+
+.bulle.supprime { background: transparent !important; border: 1px dashed var(--ligne); box-shadow: none !important; color: var(--doux) !important; }
+.bulle.supprime p { font-size: 14px; font-style: italic; }
+.bulle a { color: inherit; text-decoration: underline; text-underline-offset: 2px; word-break: break-all; }
+.actions-msg button.rouge { color: #ff6b74; }
+
+/* Bouton « revenir en bas » */
+.vers-bas { position: absolute; right: 14px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 5; display: inline-flex; align-items: center; gap: 4px; height: 40px; min-width: 40px; padding: 0 10px; border: 1px solid var(--ligne); border-radius: 999px; background: var(--carte-plein); color: var(--encre); box-shadow: 0 6px 18px rgba(0, 0, 0, .3); cursor: pointer; animation: apparait .15s ease; }
+.vers-bas b { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: var(--accent-texte); font-size: 12px; line-height: 20px; }
+
+/* ================= Lecteur vocal ================= */
+.vocal { display: flex; align-items: center; gap: 8px; padding: 6px 8px 2px 6px; min-width: min(250px, 62vw); }
+.vocal-lire { flex: none; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .22); color: inherit; cursor: pointer; }
+.autre .vocal-lire { background: var(--accent); color: var(--accent-texte); }
+.vocal-lire svg { width: 18px; height: 18px; }
+.onde { flex: 1; display: flex; align-items: center; gap: 2px; height: 32px; padding: 0; border: 0; background: none; cursor: pointer; }
+.onde i { flex: 1; min-width: 2px; border-radius: 2px; background: currentColor; opacity: .35; transition: opacity .15s; }
+.onde i.jouee { opacity: 1; }
+.onde i[data-h="0"], .onde i[data-h="1"], .onde i[data-h="2"] { height: 18%; }
+.onde i[data-h="3"] { height: 30%; } .onde i[data-h="4"] { height: 40%; } .onde i[data-h="5"] { height: 50%; }
+.onde i[data-h="6"] { height: 60%; } .onde i[data-h="7"] { height: 70%; } .onde i[data-h="8"] { height: 80%; }
+.onde i[data-h="9"] { height: 90%; } .onde i[data-h="10"] { height: 100%; }
+.vocal-temps { flex: none; min-width: 32px; font-size: 12px; font-variant-numeric: tabular-nums; opacity: .85; }
+.vocal-vitesse { flex: none; min-width: 34px; height: 24px; padding: 0 6px; border: 0; border-radius: 12px; background: rgba(0, 0, 0, .18); color: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+
+/* ================= Aperçu des photos avant envoi ================= */
+.apercu-photos { position: fixed; inset: 0; z-index: 45; display: flex; flex-direction: column; gap: 12px; padding: calc(10px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom)); background: #000; color: #fff; animation: apparait .15s ease; }
+.apercu-haut { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.apercu-haut .icone-btn { color: #fff; }
+.apercu-haut .btn { color: #fff; background: rgba(255, 255, 255, .12); border-color: transparent; }
+.apercu-haut .btn.principal { background: var(--accent); color: var(--accent-texte); }
+.apercu-haut .btn svg { width: 20px; height: 20px; }
+.apercu-image { flex: 1; min-height: 0; display: grid; place-items: center; }
+.apercu-image img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 12px; transition: transform .25s; }
+.retournee { transform: scaleX(-1); }
+.apercu-vignettes { display: flex; gap: 8px; overflow-x: auto; padding: 6px 2px; }
+.vignette { position: relative; flex: none; }
+.vignette > button:first-child { display: block; width: 58px; height: 58px; padding: 0; border: 2px solid transparent; border-radius: 12px; overflow: hidden; background: none; cursor: pointer; }
+.vignette.active > button:first-child { border-color: var(--accent); }
+.vignette img { width: 100%; height: 100%; object-fit: cover; }
+.vignette-retirer { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: #333; color: #fff; cursor: pointer; }
+.vignette-retirer svg { width: 12px; height: 12px; }

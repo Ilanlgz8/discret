@@ -5,7 +5,7 @@ import {
 } from './crypto.js'
 import {
   IconeAppareil, IconeMicro, IconeEnvoyer, IconeCorbeille, IconeRetour, IconeLien, IconePalette,
-  IconeRepondre, IconeCopier, IconeFermer, IconePlus,
+  IconeRepondre, IconeCopier, IconeFermer, IconePlus, IconeCrayon, IconeMiroir,
   preparerPhoto, useEnregistreur, memoriserLocal, minutes, Photo, Vocal,
 } from './medias.jsx'
 import { lireConversations, memoriser, oublier } from './local.js'
@@ -23,6 +23,21 @@ const heure = (ms) => {
 }
 const jour = (ms) => new Date(ms).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })
 const apercuDe = (m) => (m.k === 'photo' ? 'Photo' : m.k === 'vocal' ? 'Message vocal' : (m.t || '').slice(0, 90))
+const memeJour = (a, b) => new Date(a).toDateString() === new Date(b).toDateString()
+function libelleJour(ms) {
+  const d = new Date(ms), auj = new Date()
+  const hier = new Date(auj); hier.setDate(auj.getDate() - 1)
+  if (memeJour(d, auj)) return 'Aujourd’hui'
+  if (memeJour(d, hier)) return 'Hier'
+  const txt = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short', ...(d.getFullYear() !== auj.getFullYear() && { year: 'numeric' }) })
+  return txt.charAt(0).toUpperCase() + txt.slice(1)
+}
+// Rend les liens http(s) cliquables, sans jamais interpréter de HTML
+function avecLiens(t) {
+  return t.split(/(https?:\/\/[^\s<>"]+)/g).map((bout, i) => (i % 2
+    ? <a key={i} href={bout} target="_blank" rel="noopener noreferrer nofollow">{bout}</a>
+    : bout))
+}
 const estInstallee = () => window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true
 
 // Transforme un contenu déchiffré en élément de la conversation.
@@ -33,6 +48,8 @@ function versElement(c, base) {
   if (c.k === 'vocal' && ID_MEDIA.test(c.m)) return { ...base, k: 'vocal', m: c.m, mime: String(c.mime || 'audio/mp4'), s: Number(c.s) || 0 }
   if (c.k === 'reac' && ID_MSG.test(c.r) && (c.e === '' || REACTIONS.includes(c.e))) return { ...base, k: 'reac', r: c.r, e: c.e }
   if (c.k === 'theme' && THEMES[c.v]) return { ...base, k: 'theme', v: c.v }
+  if (c.k === 'modif' && ID_MSG.test(c.r) && typeof c.t === 'string' && c.t.trim()) return { ...base, k: 'modif', r: c.r, t: c.t.slice(0, MAX_TEXTE) }
+  if (c.k === 'suppr' && ID_MSG.test(c.r)) return { ...base, k: 'suppr', r: c.r }
   if (typeof c.t === 'string') {
     const rep = c.rep && ID_MSG.test(c.rep.r) ? { r: c.rep.r, a: String(c.rep.a || '').slice(0, 90) } : null
     return { ...base, k: 'texte', t: c.t.slice(0, MAX_TEXTE), rep }
@@ -164,6 +181,12 @@ function Salon({ salon, onQuitter }) {
   const [feuille, setFeuille] = useState(null)    // null | 'lien' | 'theme' | 'supprimer'
   const [menu, setMenu] = useState(null)          // message ciblé par un appui long
   const [reponse, setReponse] = useState(null)    // message auquel on répond
+  const [edition, setEdition] = useState(null)    // message en cours de modification
+  const [modifs, setModifs] = useState({})        // id -> { t, moi, d }
+  const [supprimes, setSupprimes] = useState({})  // id -> { moi }
+  const [nonLus, setNonLus] = useState(0)
+  const [loinDuBas, setLoinDuBas] = useState(false)
+  const [apercu, setApercu] = useState(null)      // photos choisies : { liste: [{ fichier, url, miroir }], i }
   const [copie, setCopie] = useState('')
   const [info, setInfo] = useState('')
   const [envoi, setEnvoi] = useState(false)
@@ -176,6 +199,8 @@ function Salon({ salon, onQuitter }) {
   const client = useRef(identifiantClient())
   const depuis = useRef(0)
   const themeD = useRef(0)
+  const premierChargement = useRef(true)
+  const presDuBas = useRef(true)
   const lien = window.location.origin + '/' + fragment(salon)
   const lienPerso = window.location.origin + '/' + fragmentPerso(salon)
 
@@ -197,13 +222,17 @@ function Salon({ salon, onQuitter }) {
   const integrer = (elements) => {
     const affiches = []
     for (const el of [...elements].sort((a, b) => a.d - b.d)) {
-      if (el.k === 'reac') {
+      if (el.k === 'modif') {
+        setModifs((x) => (x[el.r] && x[el.r].d > el.d ? x : { ...x, [el.r]: { t: el.t, moi: el.moi, d: el.d } }))
+      } else if (el.k === 'suppr') {
+        setSupprimes((x) => ({ ...x, [el.r]: { moi: el.moi } }))
+      } else if (el.k === 'reac') {
         setReacs((r) => ({ ...r, [el.r]: { ...r[el.r], [el.moi ? 'moi' : 'autre']: el.e } }))
       } else if (el.k === 'theme') {
         if (el.d >= themeD.current) { themeD.current = el.d; setTheme(el.v); memoriser(salon, { theme: el.v }) }
         affiches.push({ ...el, k: 'note', t: `${el.moi ? 'Vous avez' : 'L’autre a'} choisi le thème ${THEMES[el.v].nom}` })
       } else {
-        affiches.push(el)
+        affiches.push(premierChargement.current ? el : { ...el, anim: true })
       }
     }
     if (affiches.length) {
@@ -254,6 +283,7 @@ function Salon({ salon, onQuitter }) {
           depuis.current = Math.max(depuis.current, ...nouveaux.map((m) => m.d))
           integrer(nouveaux)
         }
+        premierChargement.current = false
         if (!tempsReel) setAutre(!!r.autre)
         setDuree(r.duree)
         setEtat('ok')
@@ -316,7 +346,22 @@ function Salon({ salon, onQuitter }) {
 
   // Défile seulement la zone des messages
   const enBas = () => { if (fil.current) fil.current.scrollTop = fil.current.scrollHeight }
-  useEffect(enBas, [messages])
+  const nbAvant = useRef(0)
+  useEffect(() => {
+    const nouveaux = messages.slice(nbAvant.current)
+    nbAvant.current = messages.length
+    const dernier = messages[messages.length - 1]
+    if (presDuBas.current || dernier?.moi) { enBas(); setNonLus(0) }
+    else setNonLus((n) => n + nouveaux.filter((x) => !x.moi && x.k !== 'note').length)
+  }, [messages])
+  const surDefilement = () => {
+    const f = fil.current
+    if (!f) return
+    presDuBas.current = f.scrollHeight - f.scrollTop - f.clientHeight < 120
+    setLoinDuBas(!presDuBas.current)
+    if (presDuBas.current && nonLus) setNonLus(0)
+  }
+  const allerEnBas = () => { fil.current?.scrollTo({ top: fil.current.scrollHeight, behavior: 'smooth' }); setNonLus(0) }
 
   // Mobile : la conversation prend exactement la zone visible, clavier ouvert ou fermé
   useEffect(() => {
@@ -352,8 +397,9 @@ function Salon({ salon, onQuitter }) {
     if (!t || etat !== 'ok' || envoi) return
     setEnvoi(true)
     try {
-      const contenu = reponse ? { t, rep: { r: reponse.id, a: apercuDe(reponse) } } : { t }
-      if (await publier(contenu)) { setTexte(''); setReponse(null); setInfo('') }
+      const contenu = edition ? { k: 'modif', r: edition.id, t }
+        : reponse ? { t, rep: { r: reponse.id, a: apercuDe(reponse) } } : { t }
+      if (await publier(contenu)) { setTexte(''); setReponse(null); setEdition(null); setInfo('') }
     } catch {
       setInfo('Message non envoyé, vérifiez la connexion et réessayez.')
     } finally {
@@ -378,15 +424,34 @@ function Salon({ salon, onQuitter }) {
     }
   }
 
-  const surPhoto = async (e) => {
-    const fichier = e.target.files?.[0]
+  // Photos : on choisit (une ou plusieurs), on voit l'aperçu, miroir possible, puis envoi
+  const MAX_PHOTOS = 10
+  const surPhoto = (e) => {
+    const fichiers = [...(e.target.files || [])].slice(0, MAX_PHOTOS)
     e.target.value = ''
-    if (!fichier) return
-    try {
-      const { blob, w, h } = await preparerPhoto(fichier)
-      await envoyerMedia(blob, { k: 'photo', w, h })
-    } catch {
-      setInfo('Impossible de lire cette photo.')
+    if (!fichiers.length) return
+    setApercu({ liste: fichiers.map((fichier) => ({ fichier, url: URL.createObjectURL(fichier), miroir: false })), i: 0 })
+  }
+  const fermerApercu = () => { apercu?.liste.forEach((p) => URL.revokeObjectURL(p.url)); setApercu(null) }
+  const basculerMiroir = () => setApercu((a) => ({ ...a, liste: a.liste.map((p, j) => (j === a.i ? { ...p, miroir: !p.miroir } : p)) }))
+  const retirerDeApercu = (j) => {
+    URL.revokeObjectURL(apercu.liste[j].url)
+    const liste = apercu.liste.filter((_, k) => k !== j)
+    setApercu(liste.length ? { liste, i: Math.min(apercu.i, liste.length - 1) } : null)
+  }
+  const envoyerPhotos = async () => {
+    const liste = apercu.liste
+    setApercu(null)
+    for (const [j, p] of liste.entries()) {
+      try {
+        if (liste.length > 1) setInfo(`Envoi des photos (${j + 1}/${liste.length})…`)
+        const { blob, w, h } = await preparerPhoto(p.fichier, p.miroir)
+        await envoyerMedia(blob, { k: 'photo', w, h })
+      } catch {
+        setInfo('Impossible de lire une des photos.')
+      } finally {
+        URL.revokeObjectURL(p.url)
+      }
     }
   }
 
@@ -404,7 +469,16 @@ function Salon({ salon, onQuitter }) {
     try { await publier({ k: 'reac', r: m.id, e: actuelle === e ? '' : e }) } catch { setInfo('Réaction non envoyée.') }
   }
 
-  const repondre = (m) => { setMenu(null); setReponse(m); setTimeout(() => saisie.current?.focus(), 50) }
+  const repondre = (m) => { setMenu(null); setEdition(null); setReponse(m); setTimeout(() => saisie.current?.focus(), 50) }
+  const modifier = (m) => { setMenu(null); setReponse(null); setEdition(m); setTexte(modifs[m.id]?.t ?? m.t); setTimeout(() => saisie.current?.focus(), 50) }
+  const annulerEdition = () => { setEdition(null); setTexte('') }
+  const supprimerMessage = async (m) => {
+    setMenu(null)
+    try {
+      if (m.k === 'photo' || m.k === 'vocal') await api('retirer', { id: m.m })
+      await publier({ k: 'suppr', r: m.id })
+    } catch { setInfo('Message non supprimé, réessayez.') }
+  }
 
   const copierTexte = async (t, quoi) => {
     try { await navigator.clipboard.writeText(t); setCopie(quoi) } catch { setCopie('') }
@@ -507,7 +581,7 @@ function Salon({ salon, onQuitter }) {
         <button type="button" className="icone-btn" onClick={() => setFeuille('supprimer')} aria-label="Supprimer la conversation"><IconeCorbeille /></button>
       </header>
 
-      <section className="fil" aria-live="polite" ref={fil}>
+      <section className="fil" aria-live="polite" ref={fil} onScroll={surDefilement}>
         {messages.length === 0 && etat === 'ok' && (
           <div className="vide">
             <p>Aucun message pour l’instant.</p>
@@ -515,35 +589,64 @@ function Salon({ salon, onQuitter }) {
             <small>Tout s’efface après {duree} jours sans activité.</small>
           </div>
         )}
-        {messages.map((m) => {
-          if (m.k === 'note') return <p key={m.ct} className="note-systeme">{m.t}</p>
-          const r = reacs[m.id] || {}
+        {messages.map((m, i) => {
+          const prec = messages[i - 1], suiv = messages[i + 1]
+          const separateur = !prec || !memeJour(prec.d, m.d)
+          const date = separateur && <p key={'j' + m.ct} className="separateur-jour">{libelleJour(m.d)}</p>
+          if (m.k === 'note') return [date, <p key={m.ct} className="note-systeme">{m.t}</p>]
+          // Bulles groupées : même auteur, même jour, moins de 5 min d'écart
+          const groupeAvec = (x) => x && x.k !== 'note' && x.moi === m.moi && memeJour(x.d, m.d) && Math.abs(x.d - m.d) < 5 * 60 * 1000
+          const avecPrec = !separateur && groupeAvec(prec)
+          const avecSuiv = suiv && memeJour(suiv.d, m.d) && groupeAvec(suiv)
+          const supprime = supprimes[m.id] && supprimes[m.id].moi === m.moi
+          const modif = !supprime && modifs[m.id] && modifs[m.id].moi === m.moi ? modifs[m.id] : null
+          const r = supprime ? {} : (reacs[m.id] || {})
           const lesReacs = [r.autre, r.moi].filter(Boolean)
           const cite = m.rep && messages.find((x) => x.id === m.rep.r)
-          return (
-            <div key={m.ct} data-id={m.id} className={'ligne-msg ' + (m.moi ? 'moi' : 'autre') + (lesReacs.length ? ' avec-reac' : '')}>
+          const classes = ['ligne-msg', m.moi ? 'moi' : 'autre', lesReacs.length && 'avec-reac', avecPrec && 'suite', avecSuiv && 'continue', m.anim && 'arrive'].filter(Boolean).join(' ')
+          return [date, (
+            <div key={m.ct} data-id={m.id} className={classes}>
               <span className="glisse-icone" aria-hidden="true"><IconeRepondre /></span>
-              <div className={'bulle ' + (m.k !== 'texte' ? 'media' : '')}
-                onPointerDown={debutAppui(m)} onPointerMove={bougeAppui} onPointerUp={finAppui} onPointerCancel={finAppui}
-                onClickCapture={bloquerSiLong} onContextMenu={(e) => { e.preventDefault(); setMenu(m) }}>
-                {m.rep && (
-                  <button type="button" className="citation" onClick={() => allerA(m.rep.r)}>
-                    <small>{cite ? (cite.moi ? 'Vous' : 'L’autre') : 'Réponse'}</small>
-                    <span>{m.rep.a}</span>
-                  </button>
-                )}
-                {m.k === 'texte' && <p>{m.t}</p>}
-                {m.k === 'photo' && <Photo m={m} cle={cle} api={api} ouvrir={setAgrandie} charge={enBas} />}
-                {m.k === 'vocal' && <Vocal m={m} cle={cle} api={api} />}
-                <span className="heure">{heure(m.d)}</span>
-              </div>
+              {supprime ? (
+                <div className="bulle supprime"><p>{m.moi ? 'Vous avez supprimé ce message' : 'Message supprimé'}</p></div>
+              ) : (
+                <div className={'bulle ' + (m.k !== 'texte' ? 'media' : '')}
+                  onPointerDown={debutAppui(m)} onPointerMove={bougeAppui} onPointerUp={finAppui} onPointerCancel={finAppui}
+                  onClickCapture={bloquerSiLong} onContextMenu={(e) => { e.preventDefault(); setMenu(m) }}>
+                  {m.rep && (
+                    <button type="button" className="citation" onClick={() => allerA(m.rep.r)}>
+                      <small>{cite ? (cite.moi ? 'Vous' : 'L’autre') : 'Réponse'}</small>
+                      <span>{supprimes[m.rep.r] ? 'Message supprimé' : (modifs[m.rep.r]?.t?.slice(0, 90) ?? m.rep.a)}</span>
+                    </button>
+                  )}
+                  {m.k === 'texte' && <p>{avecLiens(modif ? modif.t : m.t)}</p>}
+                  {m.k === 'photo' && <Photo m={m} cle={cle} api={api} ouvrir={setAgrandie} charge={() => presDuBas.current && enBas()} />}
+                  {m.k === 'vocal' && <Vocal m={m} cle={cle} api={api} />}
+                  {!avecSuiv ? <span className="heure">{modif && 'modifié · '}{heure(m.d)}</span> : modif && <span className="heure">modifié</span>}
+                </div>
+              )}
               {lesReacs.length > 0 && <span className="reacs" aria-label="Réactions">{lesReacs.join('')}</span>}
             </div>
-          )
+          )]
         })}
       </section>
 
+      {nonLus > 0 || loinDuBas ? (
+        <button type="button" className={'vers-bas ' + (nonLus ? 'avec-compte' : '')} onClick={allerEnBas} aria-label="Revenir aux derniers messages">
+          {nonLus > 0 && <b>{nonLus}</b>}
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9.5 12 15.5l6-6" /></svg>
+        </button>
+      ) : null}
+
       {info && <p className="info">{info}</p>}
+
+      {edition && (
+        <div className="bandeau-reponse">
+          <IconeCrayon />
+          <div><small>Modifier le message</small><span>{apercuDe(edition)}</span></div>
+          <button type="button" className="icone-btn" onClick={annulerEdition} aria-label="Annuler la modification"><IconeFermer /></button>
+        </div>
+      )}
 
       {reponse && (
         <div className="bandeau-reponse">
@@ -562,7 +665,7 @@ function Salon({ salon, onQuitter }) {
         </div>
       ) : (
         <form className="saisie" onSubmit={envoyer}>
-          <input ref={choixPhoto} type="file" accept="image/*" className="cache" onChange={surPhoto} tabIndex={-1} />
+          <input ref={choixPhoto} type="file" accept="image/*" multiple className="cache" onChange={surPhoto} tabIndex={-1} />
           <button type="button" className="icone-btn" disabled={etat !== 'ok' || envoi} onClick={() => choixPhoto.current.click()} aria-label="Envoyer une photo">
             <IconeAppareil />
           </button>
@@ -587,10 +690,12 @@ function Salon({ salon, onQuitter }) {
                 <button key={e} type="button" className={reacs[menu.id]?.moi === e ? 'choisie' : ''} onClick={() => reagir(menu, e)} aria-label={'Réagir ' + e}>{e}</button>
               ))}
             </div>
-            <div className="apercu-msg">{apercuDe(menu)}</div>
+            <div className="apercu-msg">{menu.k === 'texte' ? (modifs[menu.id]?.t ?? menu.t) : apercuDe(menu)}</div>
             <div className="actions-msg">
               <button type="button" onClick={() => repondre(menu)}><IconeRepondre /> Répondre</button>
-              {menu.k === 'texte' && <button type="button" onClick={() => { copierTexte(menu.t, 'texte'); setMenu(null) }}><IconeCopier /> Copier</button>}
+              {menu.k === 'texte' && <button type="button" onClick={() => { copierTexte(modifs[menu.id]?.t ?? menu.t, 'texte'); setMenu(null) }}><IconeCopier /> Copier</button>}
+              {menu.moi && menu.k === 'texte' && <button type="button" onClick={() => modifier(menu)}><IconeCrayon /> Modifier</button>}
+              {menu.moi && <button type="button" className="rouge" onClick={() => supprimerMessage(menu)}><IconeCorbeille /> Supprimer pour nous deux</button>}
             </div>
           </div>
         </div>
@@ -644,6 +749,36 @@ function Salon({ salon, onQuitter }) {
       )}
 
       {copie === 'texte' && <p className="toast">Copié</p>}
+
+      {apercu && (
+        <div className="apercu-photos" role="dialog" aria-label="Aperçu avant envoi">
+          <div className="apercu-haut">
+            <button type="button" className="icone-btn" onClick={fermerApercu} aria-label="Annuler"><IconeFermer /></button>
+            <span>{apercu.liste.length > 1 ? `${apercu.i + 1} / ${apercu.liste.length}` : 'Aperçu'}</span>
+            <button type="button" className={'btn ' + (apercu.liste[apercu.i].miroir ? 'principal' : '')} onClick={basculerMiroir}>
+              <IconeMiroir /> Miroir
+            </button>
+          </div>
+          <div className="apercu-image">
+            <img src={apercu.liste[apercu.i].url} alt="Photo à envoyer" className={apercu.liste[apercu.i].miroir ? 'retournee' : ''} />
+          </div>
+          {apercu.liste.length > 1 && (
+            <div className="apercu-vignettes">
+              {apercu.liste.map((p, j) => (
+                <div key={p.url} className={'vignette ' + (j === apercu.i ? 'active' : '')}>
+                  <button type="button" onClick={() => setApercu((a) => ({ ...a, i: j }))} aria-label={'Photo ' + (j + 1)}>
+                    <img src={p.url} alt="" className={p.miroir ? 'retournee' : ''} />
+                  </button>
+                  <button type="button" className="vignette-retirer" onClick={() => retirerDeApercu(j)} aria-label={'Retirer la photo ' + (j + 1)}><IconeFermer /></button>
+                </div>
+              ))}
+            </div>
+          )}
+          <button type="button" className="btn principal grand" onClick={envoyerPhotos}>
+            Envoyer {apercu.liste.length > 1 ? `${apercu.liste.length} photos` : 'la photo'}
+          </button>
+        </div>
+      )}
 
       {agrandie && (
         <button type="button" className="visionneuse" onClick={() => setAgrandie(null)} aria-label="Fermer la photo">
