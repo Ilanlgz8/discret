@@ -12,3 +12,13 @@ export const THEMES = {
 export const THEME_DEFAUT = 'minuit'
 
 export const REACTIONS = ['❤️', '😂', '😮', '😢', '👍', '🔥']
+
+// Messages éphémères (réglage partagé, appliqué par le serveur aux messages envoyés ensuite)
+export const EPHEMERES = {
+  off: { nom: 'Désactivé', detail: 'Les messages restent (effacement après 7 jours sans activité).' },
+  vu: { nom: 'Après avoir été vu', detail: 'Effacé environ 1 minute après que l’autre l’a vu.' },
+  86400: { nom: '24 heures', detail: 'Effacé 24 h après l’envoi.' },
+  172800: { nom: '48 heures', detail: 'Effacé 48 h après l’envoi.' },
+  604800: { nom: '7 jours', detail: 'Effacé 7 jours après l’envoi.' },
+}
+export const ORDRE_EPHEMERES = ['off', 'vu', '86400', '172800', '604800']

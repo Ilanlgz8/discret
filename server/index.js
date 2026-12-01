@@ -115,7 +115,11 @@ const server = http.createServer(async (req, res) => {
     const fichier = normalize(join(DIST, chemin === '/' ? 'index.html' : decodeURIComponent(chemin)))
     if (!fichier.startsWith(DIST)) throw new Error()
     const contenu = await readFile(fichier)
-    res.writeHead(200, { ...SECURITE, 'Content-Type': TYPES[extname(fichier)] || 'application/octet-stream' })
+    // Le code de l'app (fichiers dont le nom change à chaque version) est gardé en cache par le navigateur
+    const cache = chemin.startsWith('/assets/') ? 'public, max-age=31536000, immutable'
+      : chemin === '/sw.js' || extname(fichier) === '.html' ? 'no-cache'
+      : 'public, max-age=86400'
+    res.writeHead(200, { ...SECURITE, 'Content-Type': TYPES[extname(fichier)] || 'application/octet-stream', 'Cache-Control': cache })
     res.end(contenu)
   } catch {
     try {

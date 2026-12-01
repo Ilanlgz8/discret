@@ -5,11 +5,23 @@ import {
 } from './crypto.js'
 import {
   IconeAppareil, IconeMicro, IconeEnvoyer, IconeCorbeille, IconeRetour, IconeLien, IconePalette,
-  IconeRepondre, IconeCopier, IconeFermer, IconePlus, IconeCrayon, IconeMiroir,
+  IconeRepondre, IconeCopier, IconeFermer, IconePlus, IconeCrayon, IconeMiroir, IconeMinuteur,
   preparerPhoto, useEnregistreur, memoriserLocal, minutes, Photo, Vocal,
 } from './medias.jsx'
 import { lireConversations, memoriser, oublier } from './local.js'
-import { THEMES, THEME_DEFAUT, REACTIONS } from './themes.js'
+import { THEMES, THEME_DEFAUT, REACTIONS, EPHEMERES, ORDRE_EPHEMERES } from './themes.js'
+import { oublierSalon, oublierMedia } from './cache.js'
+
+// Temps restant avant effacement, en clair
+const restant = (fin) => {
+  const ms = fin - Date.now()
+  if (ms <= 0) return 'bientôt'
+  const h = Math.round(ms / 3600000)
+  if (h >= 48) return `${Math.round(h / 24)} j`
+  if (h >= 1) return `${h} h`
+  return `${Math.max(1, Math.round(ms / 60000))} min`
+}
+const oublierTout = (salon) => { oublier(salon); oublierSalon(salon) }
 
 const MAX_TEXTE = 2000
 const ID_MEDIA = /^[0-9a-f-]{36}$/
@@ -48,6 +60,7 @@ function versElement(c, base) {
   if (c.k === 'vocal' && ID_MEDIA.test(c.m)) return { ...base, k: 'vocal', m: c.m, mime: String(c.mime || 'audio/mp4'), s: Number(c.s) || 0 }
   if (c.k === 'reac' && ID_MSG.test(c.r) && (c.e === '' || REACTIONS.includes(c.e))) return { ...base, k: 'reac', r: c.r, e: c.e }
   if (c.k === 'theme' && THEMES[c.v]) return { ...base, k: 'theme', v: c.v }
+  if (c.k === 'ephem' && EPHEMERES[c.v]) return { ...base, k: 'ephem', v: String(c.v) }
   if (c.k === 'modif' && ID_MSG.test(c.r) && typeof c.t === 'string' && c.t.trim()) return { ...base, k: 'modif', r: c.r, t: c.t.slice(0, MAX_TEXTE) }
   if (c.k === 'suppr' && ID_MSG.test(c.r)) return { ...base, k: 'suppr', r: c.r }
   if (typeof c.t === 'string') {
@@ -176,6 +189,9 @@ function Salon({ salon, onQuitter }) {
   const [messages, setMessages] = useState([])
   const [reacs, setReacs] = useState({})          // id message -> { moi: '❤️', autre: '😂' }
   const [theme, setTheme] = useState(() => lireConversations().find((c) => c.salon === salon.salon)?.theme || THEME_DEFAUT)
+  const [ephem, setEphem] = useState(() => lireConversations().find((c) => c.salon === salon.salon)?.ephem || 'off')
+  const ephemD = useRef(0)
+  const vusSignales = useRef(new Set())
   const [duree, setDuree] = useState(null)
   const [texte, setTexte] = useState('')
   const [feuille, setFeuille] = useState(null)    // null | 'lien' | 'theme' | 'supprimer'
@@ -214,7 +230,7 @@ function Salon({ salon, onQuitter }) {
   }
   const fin = (statut) => {
     if (statut === 403) { setEtat('plein'); return true }
-    if (statut === 410) { oublier(salon.salon); setMessages([]); setEtat('efface'); return true }
+    if (statut === 410) { oublierTout(salon.salon); setMessages([]); setEtat('efface'); return true }
     return false
   }
 
@@ -228,6 +244,11 @@ function Salon({ salon, onQuitter }) {
         setSupprimes((x) => ({ ...x, [el.r]: { moi: el.moi } }))
       } else if (el.k === 'reac') {
         setReacs((r) => ({ ...r, [el.r]: { ...r[el.r], [el.moi ? 'moi' : 'autre']: el.e } }))
+      } else if (el.k === 'ephem') {
+        if (el.d >= ephemD.current) { ephemD.current = el.d; setEphem(el.v); memoriser(salon, { ephem: el.v }) }
+        affiches.push({ ...el, k: 'note', t: el.v === 'off'
+          ? `${el.moi ? 'Vous avez' : 'L’autre a'} désactivé les messages éphémères`
+          : `${el.moi ? 'Vous avez' : 'L’autre a'} activé les messages éphémères : ${EPHEMERES[el.v].nom.toLowerCase()}` })
       } else if (el.k === 'theme') {
         if (el.d >= themeD.current) { themeD.current = el.d; setTheme(el.v); memoriser(salon, { theme: el.v }) }
         affiches.push({ ...el, k: 'note', t: `${el.moi ? 'Vous avez' : 'L’autre a'} choisi le thème ${THEMES[el.v].nom}` })
@@ -256,7 +277,10 @@ function Salon({ salon, onQuitter }) {
     const lire = async (liste) => {
       const sortie = []
       for (const m of liste) {
-        const el = versElement(await dechiffrer(cle.current, m), { id: m.iv, moi: !!m.moi, d: Number(m.d), ct: m.ct })
+        const el = versElement(await dechiffrer(cle.current, m), {
+          id: m.iv, moi: !!m.moi, d: Number(m.d), ct: m.ct,
+          ...(m.fin && { fin: Number(m.fin) }), ...(m.apresVu && { apresVu: true }),
+        })
         if (el) sortie.push(el)
       }
       return sortie
@@ -310,7 +334,7 @@ function Salon({ salon, onQuitter }) {
           setAutre(!!m.autre)
         }
         if (m.type === 'nouveau') relever()
-        if (m.type === 'efface') { arret = true; oublier(salon.salon); setMessages([]); setEtat('efface') }
+        if (m.type === 'efface') { arret = true; oublierTout(salon.salon); setMessages([]); setEtat('efface') }
       }
       ws.onclose = () => {
         const etaitTempsReel = tempsReel
@@ -380,13 +404,52 @@ function Salon({ salon, onQuitter }) {
     return () => { vv.removeEventListener('resize', ajuster); vv.removeEventListener('scroll', ajuster) }
   }, [])
 
+  // Éphémères « après avoir été vu » : on prévient le serveur quand l'app est ouverte et visible
+  useEffect(() => {
+    const signaler = () => {
+      if (document.hidden || etat !== 'ok') return
+      const aVoir = messages.filter((m) => !m.moi && m.apresVu && !vusSignales.current.has(m.id))
+      if (!aVoir.length) return
+      aVoir.forEach((m) => vusSignales.current.add(m.id))
+      api('vu', { ids: aVoir.map((m) => m.id), medias: aVoir.filter((m) => m.m).map((m) => m.m) }).catch(() => {
+        aVoir.forEach((m) => vusSignales.current.delete(m.id))
+      })
+    }
+    signaler()
+    document.addEventListener('visibilitychange', signaler)
+    return () => document.removeEventListener('visibilitychange', signaler)
+  }, [messages, etat])
+
+  // Les messages à durée fixe disparaissent de l'écran à l'heure dite
+  const [, setTic] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => {
+      setTic((x) => x + 1) // rafraîchit le temps restant affiché
+      setMessages((l) => (l.some((m) => m.fin && m.fin <= Date.now()) ? l.filter((m) => !(m.fin && m.fin <= Date.now())) : l))
+    }, 30000)
+    return () => clearInterval(t)
+  }, [])
+
+  // Un média supprimé par son auteur est aussi retiré du cache de l'appareil
+  useEffect(() => {
+    Object.keys(supprimes).forEach((id) => { const m = messages.find((x) => x.id === id); if (m?.m) oublierMedia(m.m) })
+  }, [supprimes])
+
+  const choisirEphem = async (v) => {
+    setFeuille(null)
+    if (v === ephem) return
+    try { await publier({ k: 'ephem', v }) } catch { setInfo('Réglage non changé, réessayez.') }
+  }
+
   // ---------- Envois ----------
+  const KINDS_EPHEMERES = ['photo', 'vocal', undefined] // texte = pas de k
   const publier = async (contenu) => {
     const paquet = await chiffrer(cle.current, contenu)
-    const [statut, r] = await api('envoyer', paquet)
+    const eph = ephem !== 'off' && KINDS_EPHEMERES.includes(contenu.k) ? ephem : undefined
+    const [statut, r] = await api('envoyer', { ...paquet, ...(eph && { eph }) })
     if (fin(statut)) return false
     if (statut !== 200) throw new Error()
-    const el = versElement(contenu, { id: paquet.iv, moi: true, d: r.d, ct: paquet.ct })
+    const el = versElement(contenu, { id: paquet.iv, moi: true, d: r.d, ct: paquet.ct, ...(r.fin && { fin: r.fin }), ...(r.apresVu && { apresVu: true }) })
     if (el) integrer([el])
     return true
   }
@@ -412,7 +475,7 @@ function Salon({ salon, onQuitter }) {
     setInfo(contenu.k === 'photo' ? 'Envoi de la photo…' : 'Envoi du vocal…')
     try {
       const chiffre = await chiffrerOctets(cle.current, await blob.arrayBuffer())
-      const [statut, r] = await api('deposer', chiffre)
+      const [statut, r] = await api('deposer', { ...chiffre, ...(ephem !== 'off' && { eph: ephem }) })
       if (fin(statut)) return
       if (statut !== 200) throw new Error()
       memoriserLocal(r.id, blob)
@@ -475,7 +538,7 @@ function Salon({ salon, onQuitter }) {
   const supprimerMessage = async (m) => {
     setMenu(null)
     try {
-      if (m.k === 'photo' || m.k === 'vocal') await api('retirer', { id: m.m })
+      if (m.k === 'photo' || m.k === 'vocal') { await api('retirer', { id: m.m }); oublierMedia(m.m) }
       await publier({ k: 'suppr', r: m.id })
     } catch { setInfo('Message non supprimé, réessayez.') }
   }
@@ -494,7 +557,7 @@ function Salon({ salon, onQuitter }) {
   const supprimer = async () => {
     setFeuille(null)
     try { await api('effacer') } catch { /* le serveur l'effacera de toute façon */ }
-    oublier(salon.salon)
+    oublierTout(salon.salon)
     setMessages([])
     setEtat('efface')
   }
@@ -576,6 +639,7 @@ function Salon({ salon, onQuitter }) {
           <strong>Discret</strong>
           <span className={'statut ' + (etat === 'ok' && autre ? 'en-ligne' : '')}><i aria-hidden="true" />{statut}</span>
         </div>
+        <button type="button" className={'icone-btn ' + (ephem !== 'off' ? 'actif' : '')} onClick={() => setFeuille('ephem')} aria-label="Messages éphémères"><IconeMinuteur /></button>
         <button type="button" className="icone-btn" onClick={() => setFeuille('theme')} aria-label="Changer de thème"><IconePalette /></button>
         <button type="button" className="icone-btn" onClick={() => setFeuille('lien')} aria-label="Liens de la conversation"><IconeLien /></button>
         <button type="button" className="icone-btn" onClick={() => setFeuille('supprimer')} aria-label="Supprimer la conversation"><IconeCorbeille /></button>
@@ -620,8 +684,9 @@ function Salon({ salon, onQuitter }) {
                     </button>
                   )}
                   {m.k === 'texte' && <p>{avecLiens(modif ? modif.t : m.t)}</p>}
-                  {m.k === 'photo' && <Photo m={m} cle={cle} api={api} ouvrir={setAgrandie} charge={() => presDuBas.current && enBas()} />}
-                  {m.k === 'vocal' && <Vocal m={m} cle={cle} api={api} />}
+                  {m.k === 'photo' && <Photo m={m} cle={cle} api={api} salon={salon.salon} ouvrir={setAgrandie} charge={() => presDuBas.current && enBas()} />}
+                  {m.k === 'vocal' && <Vocal m={m} cle={cle} api={api} salon={salon.salon} />}
+                  {(m.fin || m.apresVu) && <span className="ephem-marque"><IconeMinuteur />{m.fin ? restant(m.fin) : 'après lecture'}</span>}
                   {!avecSuiv ? <span className="heure">{modif && 'modifié · '}{heure(m.d)}</span> : modif && <span className="heure">modifié</span>}
                 </div>
               )}
@@ -715,6 +780,19 @@ function Salon({ salon, onQuitter }) {
                     <button key={cleTheme} type="button" className={'tuile ' + (theme === cleTheme ? 'active' : '')} onClick={() => choisirTheme(cleTheme)}>
                       <span className={'tuile-fond ' + t.apercu}><i /><i /></span>
                       {t.nom}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            {feuille === 'ephem' && (
+              <>
+                <h2>Messages éphémères</h2>
+                <p className="note">S’applique aux messages, photos et vocaux envoyés <strong>après</strong> le choix, par vous deux. Ils sont vraiment effacés du serveur.</p>
+                <div className="choix-ephem">
+                  {ORDRE_EPHEMERES.map((v) => [v, EPHEMERES[v]]).map(([v, e]) => (
+                    <button key={v} type="button" className={ephem === v ? 'active' : ''} onClick={() => choisirEphem(v)}>
+                      <strong>{e.nom}</strong><small>{e.detail}</small>
                     </button>
                   ))}
                 </div>

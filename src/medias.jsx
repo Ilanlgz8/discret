@@ -2,6 +2,7 @@
 // Tout est chiffré dans le navigateur avant l'envoi (voir crypto.js) ; le serveur ne voit que des octets illisibles.
 import { useEffect, useRef, useState } from 'react'
 import { dechiffrerOctets } from './crypto.js'
+import { lireChiffre, garderChiffre } from './cache.js'
 
 export const VOCAL_MAX_S = 120
 const PHOTO_MAX_PX = 1600
@@ -63,6 +64,7 @@ export const IconeCopier = () => (<Svg><rect x="8.5" y="8.5" width="11" height="
 export const IconeFermer = () => (<Svg><path d="M6 6l12 12M18 6 6 18" /></Svg>)
 export const IconeCrayon = () => (<Svg><path d="M4 20h4L19.2 8.8a2.6 2.6 0 0 0-4-4L4 16v4Z" /><path d="m13.5 6.5 4 4" /></Svg>)
 export const IconeMiroir = () => (<Svg><path d="M12 3v18" strokeDasharray="2 2.6" /><path d="M9 7 4 17h5V7Z" /><path d="M15 7l5 10h-5V7Z" /></Svg>)
+export const IconeMinuteur = () => (<Svg><circle cx="12" cy="13.5" r="7.5" /><path d="M12 13.5V9.6" /><path d="M9.5 2.8h5" /><path d="M18.6 6.4l1.3-1.3" /></Svg>)
 export const IconePlus = () => (<Svg><path d="M12 5v14M5 12h14" /></Svg>)
 
 // ---------- Photo : réduite et recompressée en JPEG avant chiffrement ----------
@@ -169,7 +171,8 @@ function useVisible() {
   return [ref, visible]
 }
 
-function useMedia(id, mime, cle, api, actif = true) {
+// garder = on peut le conserver (chiffré) sur l'appareil ; faux pour les médias éphémères
+function useMedia(id, mime, cle, api, actif = true, salon = null, garder = false) {
   const [media, setMedia] = useState(null)
   const [erreur, setErreur] = useState(false)
   useEffect(() => {
@@ -177,8 +180,13 @@ function useMedia(id, mime, cle, api, actif = true) {
     let vivant = true
     if (!cache.has(id)) {
       cache.set(id, (async () => {
-        const [statut, chiffre] = await api('media', { id })
-        if (statut !== 200) throw new Error()
+        let chiffre = garder ? await lireChiffre(id) : null
+        if (!chiffre) {
+          const [statut, recu] = await api('media', { id })
+          if (statut !== 200) throw new Error()
+          chiffre = recu
+          if (garder && salon) garderChiffre(salon, id, recu)
+        }
         const octets = await dechiffrerOctets(cle.current, chiffre)
         if (!octets) throw new Error()
         return { url: URL.createObjectURL(new Blob([octets], { type: mime })), octets }
@@ -190,9 +198,9 @@ function useMedia(id, mime, cle, api, actif = true) {
   return { url: media?.url, octets: media?.octets, erreur }
 }
 
-export function Photo({ m, cle, api, ouvrir, charge }) {
+export function Photo({ m, cle, api, ouvrir, charge, salon }) {
   const [ref, visible] = useVisible()
-  const { url, erreur } = useMedia(m.m, 'image/jpeg', cle, api, visible)
+  const { url, erreur } = useMedia(m.m, 'image/jpeg', cle, api, visible, salon, !m.fin && !m.apresVu)
   if (erreur) return <p className="media-erreur">Photo indisponible</p>
   if (!url) {
     return (
@@ -235,9 +243,9 @@ const IconeLecture = () => (<Svg plein><path d="M8 5.6v12.8a1 1 0 0 0 1.5.86l10.
 const IconePause = () => (<Svg plein><rect x="6.5" y="5" width="4" height="14" rx="1.2" /><rect x="13.5" y="5" width="4" height="14" rx="1.2" /></Svg>)
 const VITESSES = [1, 1.5, 2]
 
-export function Vocal({ m, cle, api }) {
+export function Vocal({ m, cle, api, salon }) {
   const [ref, visible] = useVisible()
-  const { url, octets, erreur } = useMedia(m.m, m.mime || 'audio/mp4', cle, api, visible)
+  const { url, octets, erreur } = useMedia(m.m, m.mime || 'audio/mp4', cle, api, visible, salon, !m.fin && !m.apresVu)
   const [pics, setPics] = useState(null)
   const [lecture, setLecture] = useState(false)
   const [position, setPosition] = useState(0)
