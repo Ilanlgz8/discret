@@ -11,6 +11,7 @@ import {
 import { lireConversations, memoriser, oublier } from './local.js'
 import { THEMES, THEME_DEFAUT, REACTIONS, EPHEMERES, ORDRE_EPHEMERES } from './themes.js'
 import { oublierSalon, oublierMedia } from './cache.js'
+import Visionneuse from './visionneuse.jsx'
 
 // Temps restant avant effacement, en clair
 const restant = (fin) => {
@@ -869,11 +870,7 @@ function Salon({ salon, onQuitter }) {
         </div>
       )}
 
-      {agrandie && (
-        <button type="button" className="visionneuse" onClick={() => setAgrandie(null)} aria-label="Fermer la photo">
-          <img src={agrandie} alt="Photo en grand" />
-        </button>
-      )}
+      {agrandie && <Visionneuse photo={agrandie} onFermer={() => setAgrandie(null)} />}
     </main>
   )
 }

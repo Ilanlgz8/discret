@@ -200,7 +200,7 @@ function useMedia(id, mime, cle, api, actif = true, salon = null, garder = false
 
 export function Photo({ m, cle, api, ouvrir, charge, salon }) {
   const [ref, visible] = useVisible()
-  const { url, erreur } = useMedia(m.m, 'image/jpeg', cle, api, visible, salon, !m.fin && !m.apresVu)
+  const { url, octets, erreur } = useMedia(m.m, 'image/jpeg', cle, api, visible, salon, !m.fin && !m.apresVu)
   if (erreur) return <p className="media-erreur">Photo indisponible</p>
   if (!url) {
     return (
@@ -210,7 +210,7 @@ export function Photo({ m, cle, api, ouvrir, charge, salon }) {
     )
   }
   return (
-    <button type="button" className="photo" onClick={() => ouvrir(url)} aria-label="Agrandir la photo">
+    <button type="button" className="photo" onClick={() => ouvrir({ url, octets })} aria-label="Agrandir la photo">
       <img src={url} width={m.w} height={m.h} alt="Photo" onLoad={charge} />
     </button>
   )

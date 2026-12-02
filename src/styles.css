@@ -183,8 +183,15 @@ html:has(.chat), html:has(.chat) body { height: 100%; overflow: hidden; overscro
 .tuile-fond i:last-child { right: 10%; top: 55%; width: 50%; background: var(--apercu-bulle, #fff); }
 
 .toast { position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%); margin: 0; padding: 8px 16px; border-radius: 999px; background: rgba(0, 0, 0, .75); color: #fff; font-size: 14px; z-index: 40; }
-.visionneuse { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; border: 0; background: rgba(0, 0, 0, .94); cursor: zoom-out; }
-.visionneuse img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 10px; }
+/* Visionneuse photo plein écran */
+.visionneuse { position: fixed; inset: 0; z-index: 50; background: #000; animation: apparait .18s ease; overscroll-behavior: none; }
+.visionneuse-zone { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; cursor: grab; }
+.visionneuse-zone img { max-width: 100vw; max-height: 100dvh; object-fit: contain; transform-origin: center center; will-change: transform; -webkit-user-drag: none; pointer-events: none; }
+.visionneuse-zone img.anime { transition: transform .25s cubic-bezier(.2, .9, .3, 1); }
+.visionneuse-barre { position: absolute; left: 0; right: 0; top: 0; display: flex; justify-content: space-between; align-items: center; padding: calc(10px + env(safe-area-inset-top)) 12px 10px; background: linear-gradient(rgba(0, 0, 0, .55), transparent); pointer-events: none; }
+.visionneuse-barre button { pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; min-height: 42px; min-width: 42px; justify-content: center; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, .16); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.visionneuse-barre button svg { width: 22px; height: 22px; }
+.visionneuse-message { position: absolute; left: 50%; bottom: calc(40px + env(safe-area-inset-bottom)); transform: translateX(-50%); margin: 0; padding: 8px 16px; border-radius: 999px; background: rgba(255, 255, 255, .16); color: #fff; font-size: 14px; }
 
 /* ================= Thèmes ================= */
 [data-theme="minuit"] { --motif: radial-gradient(circle at 80% 0%, rgba(162, 107, 255, .25), transparent 45%); }
