@@ -81,6 +81,8 @@ export default function App() {
     return () => window.removeEventListener('hashchange', surChangement)
   }, [])
 
+  if (NOUVELLE_ADRESSE && NOUVELLE_ADRESSE !== window.location.origin) return <main className="page accueil"><p className="intro">Redirection…</p></main>
+
   if (!window.isSecureContext || !window.crypto?.subtle) {
     return (
       <main className="page accueil">
@@ -97,8 +99,19 @@ export default function App() {
   return <Salon key={salon.salon} salon={salon} onQuitter={quitter} />
 }
 
+// Déménagement : si l'app a une nouvelle adresse, l'ancienne y renvoie automatiquement
+// en transmettant l'identité de cet appareil (sinon il serait compté comme un 3e appareil).
+const NOUVELLE_ADRESSE = (import.meta.env.VITE_NOUVELLE_ADRESSE || '').replace(/\/+$/, '')
+function demenager() {
+  if (!NOUVELLE_ADRESSE || NOUVELLE_ADRESSE === window.location.origin) return false
+  const s = lireFragment(window.location.hash)
+  window.location.replace(NOUVELLE_ADRESSE + '/' + (s ? fragmentPerso(s) : ''))
+  return true
+}
+
 // Lit le lien ; un lien perso (&a=) fait reprendre l'identité de l'autre appareil, puis on l'efface de l'adresse
 function ouvrirDepuisAdresse() {
+  if (demenager()) return null
   const s = lireFragment(window.location.hash)
   if (!s) return null
   if (s.appareil) {
