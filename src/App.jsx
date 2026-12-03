@@ -84,7 +84,7 @@ export default function App() {
   if (!window.isSecureContext || !window.crypto?.subtle) {
     return (
       <main className="page accueil">
-        <h1 className="logo">Discret</h1>
+        <h1 className="logo">Zara</h1>
         <p className="alerte">Ce navigateur ne permet pas le chiffrement ici. Ouvrez le site en HTTPS.</p>
       </main>
     )
@@ -118,7 +118,7 @@ function Accueil({ ouvrir }) {
   const rejoindre = (e) => {
     e.preventDefault()
     const s = lireFragment(lien.trim())
-    if (!s) return setErreur('Ce lien n’est pas un lien Discret valide.')
+    if (!s) return setErreur('Ce lien n’est pas un lien valide.')
     if (s.appareil) adopterIdentifiant(s.appareil)
     ouvrir(s)
   }
@@ -128,7 +128,7 @@ function Accueil({ ouvrir }) {
       <header className="accueil-tete">
         <img src="/icone-192.png" alt="" className="accueil-icone" width="56" height="56" />
         <div>
-          <h1 className="logo">Discret</h1>
+          <h1 className="logo">Zara</h1>
           <p className="intro">Conversations privées à deux, chiffrées de bout en bout.</p>
         </div>
       </header>
@@ -633,7 +633,7 @@ function Salon({ salon, onQuitter }) {
   if (etat === 'plein' || etat === 'efface') {
     return (
       <main className="page accueil" data-theme={theme}>
-        <h1 className="logo">Discret</h1>
+        <h1 className="logo">Zara</h1>
         <p className="alerte">{etat === 'plein' ? 'Accès refusé : cette conversation appartient déjà à 2 appareils. Dans l’app installée, ouvre-la avec ton lien perso.' : 'Conversation supprimée.'}</p>
         <button type="button" className="btn principal grand" onClick={onQuitter}>Retour à l’accueil</button>
       </main>
@@ -648,7 +648,7 @@ function Salon({ salon, onQuitter }) {
       <header className="barre">
         <button type="button" className="icone-btn" onClick={onQuitter} aria-label="Retour à l’accueil"><IconeRetour /></button>
         <div className="titre">
-          <strong>Discret</strong>
+          <strong>Zara</strong>
           <span className={'statut ' + (etat === 'ok' && autre ? 'en-ligne' : '')}><i aria-hidden="true" />{statut}</span>
         </div>
         <button type="button" className={'icone-btn ' + (ephem !== 'off' ? 'actif' : '')} onClick={() => setFeuille('ephem')} aria-label="Messages éphémères"><IconeMinuteur /></button>

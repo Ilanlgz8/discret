@@ -140,7 +140,7 @@ export default function Visionneuse({ photo, onFermer }) {
 
   // Enregistrer : menu de partage (iPhone/Android → « Enregistrer l'image » = galerie), sinon téléchargement
   const enregistrer = async () => {
-    const nom = `discret-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.jpg`
+    const nom = `zara-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.jpg`
     try {
       if (photo.octets) {
         const fichier = new File([photo.octets], nom, { type: 'image/jpeg' })
